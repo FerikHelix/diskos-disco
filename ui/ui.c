@@ -4171,9 +4171,10 @@ static void ui_fonts_init(void)
 {
     if(s_font20.get_glyph_dsc) return;   /* once */
     /* user-text chain below the theme fonts: international (Latin/Greek/Cyrillic) -> Vietnamese -> Thai -> CJK -> Korean */
-    static lv_font_t cjkx, vi20, vi18, vi16, vi14, th20, th18, th16, th14;
+    static lv_font_t cjkx, jp, vi20, vi18, vi16, vi14, th20, th18, th16, th14;
     cjkx = font_cjk_extra_16; cjkx.fallback = &font_kr_16;
-    s_cjk = lv_font_source_han_16_cjk; s_cjk.fallback = &cjkx;
+    jp = font_cjk_jp_16; jp.fallback = &cjkx;                 /* JIS X 0208 + half-width kana */
+    s_cjk = lv_font_source_han_16_cjk; s_cjk.fallback = &jp;   /* curated Chinese forms first */
     th20 = font_thai_20; th20.fallback = &s_cjk;  th18 = font_thai_18; th18.fallback = &s_cjk;
     th16 = font_thai_16; th16.fallback = &s_cjk;  th14 = font_thai_14; th14.fallback = &s_cjk;
     vi20 = font_viet_20; vi20.fallback = &th20;   vi18 = font_viet_18; vi18.fallback = &th18;
@@ -4219,16 +4220,33 @@ const lv_font_t *ui_font_cjk(int size)
     return &s_font14;
 }
 
+static const lv_font_t *user_font_with_fallback(const lv_font_t *base, int size);
+
 /* fork: user text in lists (song / album / artist / file names) follows Settings > Display > Font Size like the rest
  * of the list text: Small one step down, Large one step up (titles and clocks keep their size, they don't use this) */
 const lv_font_t *ui_font_user(int size){
-    if(th_null())return theme_font((theme_font_role_t)(THEME_FONT_USER_14+(size>=20?3:size>=18?2:size>=16?1:0)));
+    if(th_null())return user_font_with_fallback(theme_font((theme_font_role_t)(THEME_FONT_USER_14+(size>=20?3:size>=18?2:size>=16?1:0))), size);
     int fs = theme_font_size();
     if(fs == 0 && size > 14) size -= 2;
     else if(fs == 2 && size < 20) size += 2;
     if(th_classic())   /* Graphite: every list size in ChicagoFLF (Large reaches 22) */
-        return size >= 24 ? TF(UI_24) : size >= 22 ? TF(UI_22) : theme_font((theme_font_role_t)(THEME_FONT_USER_14+(size>=20?3:size>=18?2:size>=16?1:0)));
+        return user_font_with_fallback(size >= 24 ? TF(UI_24) : size >= 22 ? TF(UI_22) : theme_font((theme_font_role_t)(THEME_FONT_USER_14+(size>=20?3:size>=18?2:size>=16?1:0))), size);
     return ui_font_cjk(size);
+}
+
+/* Null and Graphite keep their own Latin face, but user text still needs the CJK chain: copy the
+ * theme font and attach the chain as fallback, rebuilding only when the size or theme font changes. */
+static const lv_font_t *user_font_with_fallback(const lv_font_t *base, int size){
+    static lv_font_t slots[7];
+    static const lv_font_t *bases[7];
+    int i = size <= 14 ? 0 : size <= 16 ? 1 : size <= 18 ? 2 : size <= 20 ? 3 : size <= 22 ? 4 : size <= 24 ? 5 : 6;
+    const lv_font_t *chain = ui_font_cjk(size);
+    if(bases[i] != base || slots[i].fallback != chain){
+        slots[i] = *base;
+        slots[i].fallback = chain;
+        bases[i] = base;
+    }
+    return &slots[i];
 }
 void ui_create(lv_obj_t *root)
 {

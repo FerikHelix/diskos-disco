@@ -10,7 +10,7 @@ lvgl = next(c for c in (app/'lvgl', app.parent/'lvgl') if (c/'src/font/lv_font.c
 source = (app/'ui.c').read_text()
 a=source.rindex('static lv_font_t s_cjk;'); b=source.index('const lv_font_t *ui_font_user(',a)
 chain=source[a:b]
-points=sorted(set(map(ord,'世界贈予我的妖精帝國曼衍珠汝華Nada Upasana PundarikaLudwig GöranssonZeus’s Law‘’ЛенинградΑθήνα'))- {32})
+points=sorted(set(map(ord,'世界贈予我的妖精帝國曼衍珠汝華核桜涙彼は誰星春Nada Upasana PundarikaLudwig GöranssonZeus’s Law‘’ЛенинградΑθήναｱｲｳ가힣'))- {32})
 header=r'''
 #include "lvgl/lvgl.h"
 #include "fonts_intl.h"
@@ -34,6 +34,18 @@ static const lv_font_t *theme_font_original(int px){
     case 18: return &lv_font_montserrat_18; case 20: return &lv_font_montserrat_20;
     case 24: return &lv_font_montserrat_24; default: return &lv_font_montserrat_28;
     }
+}
+/* lv_font_fmt_txt.c needs this from lv_utils.c; the harness does not link the file helpers. */
+void *lv_utils_bsearch(const void *key, const void *base, size_t n, size_t size,
+                       int (*cmp)(const void *, const void *)){
+    const char *p = (const char *)base;
+    size_t lo = 0, hi = n;
+    while(lo < hi){
+        size_t mid = (lo + hi) / 2;
+        int c = cmp(key, p + mid * size);
+        if(c < 0) hi = mid; else if(c > 0) lo = mid + 1; else return (void *)(p + mid * size);
+    }
+    return NULL;
 }
 '''
 test=r'''
@@ -76,11 +88,33 @@ def run_harness(exe, timeout):
 
 with tempfile.TemporaryDirectory(prefix='diskos-font-test-') as tmp:
     p=Path(tmp); (p/'test.c').write_text(header+chain+test)
-    sources=[p/'test.c', lvgl/'src/font/lv_font.c', lvgl/'src/font/lv_font_fmt_txt.c',lvgl/'src/misc/lv_utils.c',app/'font_cjk_extra_16.c',lvgl/'src/font/lv_font_source_han_16_cjk.c']
-    for size in [14,16,18,20]: sources += [app/f'font_intl_{size}.c']
+    sources=[p/'test.c', lvgl/'src/font/lv_font.c', lvgl/'src/font/lv_font_fmt_txt.c',app/'font_cjk_extra_16.c',app/'font_cjk_jp_16.c',app/'font_kr_16.c',lvgl/'src/font/lv_font_source_han_16_cjk.c']
+    for size in [14,16,18,20]: sources += [app/f'font_intl_{size}.c', app/f'font_viet_{size}.c', app/f'font_thai_{size}.c']
     for size in [14,16,18,20,24,28]: sources += [lvgl/f'src/font/lv_font_montserrat_{size}.c']
     for name in ['medium_14','medium_16','bold_18','bold_22']: sources += [app/f'font_inter_{name}.c']
-    cmd=[os.environ.get('CC','cc'),'-g','-O1','-ffunction-sections','-fdata-sections','-fsanitize=address,undefined','-DLV_CONF_INCLUDE_SIMPLE','-I'+str(app),'-I'+str(app.parent),*[str(x) for x in sources],'-Wl,--gc-sections','-o',str(p/'test')]
+    san = os.environ.get('DISKOS_TEST_SANITIZE', '1') != '0'
+    cmd=[os.environ.get('CC','cc'),'-g','-O1','-ffunction-sections','-fdata-sections'] + (['-fsanitize=address,undefined'] if san else []) + ['-DLV_CONF_INCLUDE_SIMPLE','-I'+str(app),'-I'+str(app.parent),*[str(x) for x in sources],'-Wl,--gc-sections','-o',str(p/'test')]
     subprocess.run(cmd,check=True);run_harness(p/'test',15)
+
+# Table check: the generated cmaps must contain every required codepoint, not just the samples
+# rasterized above. The negative case removes 核 from a copy and must fail by naming it.
+import sys, re
+sys.path.insert(0, str(app / 'tools'))
+import gen_cjk_fonts
+gen_cjk_fonts.check(app / 'font_cjk_jp_16.c', gen_cjk_fonts.japanese_required(), 'font_cjk_jp_16')
+gen_cjk_fonts.check(app / 'font_kr_16.c', gen_cjk_fonts.korean_codepoints(), 'font_kr_16')
+with tempfile.TemporaryDirectory(prefix='diskos-cjk-negative-') as tmp:
+    bad = Path(tmp) / 'font_cjk_jp_16.c'
+    text = (app / 'font_cjk_jp_16.c').read_text(errors='replace')
+    offset = 0x6838 - 12539                    # 核 in unicode_list_12
+    patched, n = re.subn(r'\b0x%x\b' % offset, '0x0', text, count=1, flags=re.I)
+    assert n == 1, 'could not find 核 in the generated Japanese cmap'
+    bad.write_text(patched, errors='replace')
+    try:
+        gen_cjk_fonts.check(bad, gen_cjk_fonts.japanese_required(), 'negative')
+    except SystemExit as e:
+        assert 'U+6838' in str(e), e
+    else:
+        raise SystemExit('negative coverage check did not fail')
 
 print('COMPLETE font_coverage_test.py')   # last line: the runner requires it, so an early clean exit cannot pass
