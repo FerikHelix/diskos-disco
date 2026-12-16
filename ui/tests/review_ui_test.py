@@ -33,4 +33,6 @@ with tempfile.TemporaryDirectory(prefix="diskos-review-ui-") as temp:
             run(10, variant, "preview-home", {"REVIEW_IMM_EXIT": "500", "REVIEW_ANIM_OFF": "1", "DISCO_IMMSTYLE": str(style)})
         for preset in (8, 9):
             run(preset, variant, "preview-np", {"REVIEW_STANDARD_EXIT": "1"})
+        for preset in (11, 15):
+            run(preset, variant, "cjk-font", {"FONTSZ": "1"})
 print(f"PASS: {count} focused LVGL scenarios")

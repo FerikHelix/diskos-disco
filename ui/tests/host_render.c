@@ -1555,6 +1555,35 @@ int main(int argc, char **argv){
         for(int i=0;i<10;i++){lv_tick_inc(10);lv_timer_handler();}
         goto render;
     }
+    if(!strcmp(argv[3],"cjk-font")){              /* Null/Graphite user text keeps its Latin face and falls back for CJK */
+        if(!th_null() && !th_classic()){ fprintf(stderr,"cjk-font expects Null (11) or Graphite (15)\n"); return 2; }
+        const lv_font_t *f = ui_font_user(18), *theme = theme_font(THEME_FONT_USER_18);
+        lv_font_glyph_dsc_t g = {0};
+        assert(lv_font_get_glyph_dsc(f, &g, 'A', 0));
+        assert(!g.is_placeholder && g.resolved_font == f);
+        assert(f->get_glyph_dsc == theme->get_glyph_dsc && f->dsc == theme->dsc);
+        assert(f->line_height == theme->line_height && f->base_line == theme->base_line);
+        const uint32_t cps[] = {0x6838, 0x685c, 0x6d99, 0x5f7c, 0x306f, 0x8ab0, 0x661f, 0x6625,
+                                0xff71, 0xff72, 0xff73, 0xac00, 0xd7a3};
+        for(unsigned i = 0; i < sizeof cps / sizeof cps[0]; i++){
+            lv_font_glyph_dsc_t d = {0};
+            assert(lv_font_get_glyph_dsc(f, &d, cps[i], 0));
+            assert(!d.is_placeholder && d.resolved_font && d.resolved_font != f);
+            assert(d.box_w > 0 && d.box_h > 0);
+        }
+        lv_obj_t *lbl = lv_label_create(lv_screen_active());
+        lv_obj_set_style_text_font(lbl, f, 0);
+        lv_label_set_text(lbl, "01 桜くみの雨\nTHE CORE - 核\n가힣 ｱｲｳ");
+        lv_obj_set_style_text_align(lbl, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_center(lbl);
+        lv_obj_update_layout(lbl);
+        lv_point_t sz;
+        lv_text_get_size(&sz, lv_label_get_text(lbl), f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        assert(sz.x > 0 && sz.x <= 340 && sz.y <= 340);
+        printf("PASS: %s user text keeps its theme face for Latin and renders Japanese/Korean via fallback\n",
+               theme_preset()==THEME_PRESET_NULL ? "Null" : "Graphite");
+        goto render;
+    }
     if(!strcmp(argv[3],"checks")){
         fixture=1;sd_io_init(media_local);assert(sd_io_resume());screen_set_anim(0);screens_init();
         battery_arc_t battery; battery_arc_create(&battery,lv_screen_active(),328,3,236,304,0);
