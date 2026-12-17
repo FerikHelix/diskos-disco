@@ -31,12 +31,12 @@
 > Disco is a hobby project, provided as-is with no warranty. An interrupted flash can brick the Disc, so back up your
 > music and keep the stock backup the installer makes. Not affiliated with FiiO, Snowsky or Ingenic.
 
-## Fork changes from diskOS
+## Changes since Disco 3.7.3
 
-Disco is built on [b0hemia's diskOS](https://github.com/b0hemia/diskos): the reverse engineering,
-installer, boot/recovery chain, signed updates and base UI. The sections below list the Disco fork's
-changes on top of that base, with community credits where work was contributed. Per-release details are
-in the [changelog](CHANGELOG.md) and [release notes](docs/releases/).
+Disco 3.7.3 is the baseline for these changes, built on [b0hemia's diskOS](https://github.com/b0hemia/diskos):
+the reverse engineering, installer, boot/recovery chain, signed updates and base UI. The sections below list
+only the work done in this fork on top of that baseline. Per-release details are in the
+[changelog](CHANGELOG.md) and [release notes](docs/releases/).
 
 ### Installers and firmware
 
@@ -46,50 +46,44 @@ WinUSB/usbboot/squashfs tools, refreshed Linux packages, and an optional verifie
 download. The downloader covers V2.09 to V2.57, allows only FiiO HTTPS hosts, checks exact size and
 SHA-256, keeps a local cache and falls back to `--firmware` for offline use.
 
-Credits: zmd22. Status: experimental; Windows real-hardware flashing and a complete
-automatic-download device install are still in progress.
+Status: experimental; Windows real-hardware flashing and a complete automatic-download device
+install are still in progress.
 
-### Themes and appearance
+### Built-in games
 
-Before, the interface had the base diskOS look and fixed themes. Now there are nine themes: Disco,
-Zune, Graphite, Braun 2.0, Null and Squash, plus Ring, Braun and Stone. Themes support light, dark
-and automatic appearance, accent colours and per-theme options without changing saved setting IDs.
+Before, the app shelf did not include Flappy Bird or Space Invaders. Now both are built in with
+landing pages, persistent best scores under `/usr/data`, pause on screen-off or leaving the screen,
+and round-safe layouts without touching playback.
 
-Credits: zmd22; Zune direction by namastecoconut-imagined; Graphite by ericklv.
+Status: host-tested; final device frame pacing and play-session checks pending.
 
-### Library, navigation and playback
+### Round-screen layout
 
-Before, browsing used basic lists and a simple screen stack. Now artwork is central: album list,
-cover wall and Coverflow views, Wheel lists, a letter wheel, A-Z keypad, round track menus, Shade
-Quick Settings, working modes, queue/Up Next handling and Immersive edge shortcuts.
+Before, headers could clip against the round bezel, long labels overflowed and empty, loading or
+error states looked uneven across themes. Now a 360x360 audit matrix covers 722 host renders across
+themes, appearances, font sizes, mirrored Disco, long/CJK metadata and UI states. The pass fixed
+bezel-safe headers and controls, label fitting and horizontal-only scrolling, secondary-screen
+states and documented masked-list exceptions.
 
-Credits: zmd22.
+Status: host-tested; final wide device review pending.
 
-### Immersive and lyrics
+### Touch controls
 
-Before, Now Playing was a basic playback screen. Now Immersive shows a spinning record, CD or cover
-with controls and edge shortcuts. Progressive lyrics add smooth line motion and word highlighting,
-exact Enhanced LRC timing, estimated word timing for line-only lyrics and tap-to-seek.
+Before, volume arcs, seek lines, sliders and small buttons had narrow hit areas, and drags could be
+stolen by navigation gestures. Now shared helpers provide at least 44 px effective hit areas
+without changing visual sizes, with consistent press, drag, release and press-lost handling and
+gesture arbitration.
 
-Credits: zmd22; progressive lyrics by Grippy98.
+Status: host-tested; final device touch feel check pending.
 
-### Audio and Bluetooth
+### Motion and animations
 
-Before, Bluetooth used stock SBC/AAC/LDAC only and had no aptX, USB DAC showed the local track rate,
-and Ogg cover support was limited. Now the UI carries aptX and aptX HD through bluealsa, a codec
-choice, crash guard, Quiet Wi-Fi for Bluetooth, the real USB DAC sample rate and Ogg Opus/Vorbis
-cover art.
+Before, timing and easing rules were mixed across screens, and rapid navigation could leave stale
+callbacks or flicker. Now animations share timing and easing tokens with a generation-safe
+lifecycle, screen transitions cancel safely, hidden scroll labels stop animating, and the moving
+panel stays a cheap single blit.
 
-Credits: zmd22; USB DAC rate by powahbeng; Ogg covers by mean-ui-thread; Ogg Opus by ingvarr777.
-
-### Apps, games and services
-
-Before, the built-in app set centered on Boomshine, Cat Dash and the utility apps. Now it also
-includes Flappy Bird and Space Invaders, each with a landing page, persistent best score and
-screen-off pause. Weather, Listening Stats, SongSphere, Album Roulette and Disc Shelf remain built
-in.
-
-Credits: zmd22; Cat Dash by ericklv.
+Status: host-tested; final device smoothness review pending.
 
 ### Power and background timers
 
@@ -97,8 +91,8 @@ Before, hidden timers, background polls and game timers could keep waking the CP
 feature timers are visibility and state gated through `power_sched`, hidden game, saver and overlay
 timers pause, and the required keep-alive allowlist is documented with host `power-test` diagnostics.
 
-Credits: zmd22. Status: host diagnostics only. Real-Disc battery-drain measurement is deferred, so
-no battery improvement is claimed.
+Status: host diagnostics only. Real-Disc battery-drain measurement is deferred, so no battery
+improvement is claimed.
 
 ### Runtime performance
 
@@ -111,54 +105,15 @@ sharp poster together, and Null menu drags skip unchanged or off-screen label up
 Host before/after measurements: startup first frame 3-8% faster, Quick Settings entry 64-88%
 faster, Quick Settings idle work 55-86% lower, and cover plus sharp decode 50.8 ms to 37.6 ms.
 
-Credits: zmd22. Status: the runtime-performance candidate was accepted on a real Disc as faster and
-good; MSA compilation was evaluated with the pinned toolchain and left disabled.
-
-### Motion and animations
-
-Before, timing and easing rules were mixed across screens, and rapid navigation could leave stale
-callbacks or flicker. Now animations share timing and easing tokens with a generation-safe
-lifecycle, screen transitions cancel safely, hidden scroll labels stop animating, and the moving
-panel stays a cheap single blit.
-
-Credits: zmd22. Status: host-tested; final device smoothness review pending.
-
-### Round-screen layout
-
-Before, headers could clip against the round bezel, long labels overflowed and empty, loading or
-error states looked uneven across themes. Now a 360x360 audit matrix covers 722 host renders across
-themes, appearances, font sizes, mirrored Disco, long/CJK metadata and UI states. The pass fixed
-bezel-safe headers and controls, label fitting and horizontal-only scrolling, secondary-screen
-states and documented masked-list exceptions.
-
-Credits: zmd22. Status: host-tested; final wide device review pending.
-
-### Touch controls
-
-Before, volume arcs, seek lines, sliders and small buttons had narrow hit areas, and drags could be
-stolen by navigation gestures. Now shared helpers provide at least 44 px effective hit areas
-without changing visual sizes, with consistent press, drag, release and press-lost handling and
-gesture arbitration.
-
-Credits: zmd22. Status: host-tested; final device touch feel check pending.
-
-### CJK text
-
-Before, Japanese and Korean titles often rendered as placeholder boxes, and Null and Graphite
-skipped the fallback chain. Now Japanese JIS X 0208 kanji, kana and half-width katakana and every
-modern Hangul syllable (`U+AC00` to `U+D7A3`) render through the fallback chain in every theme while
-Latin keeps the theme font. Coverage tests guard the glyphs.
-
-Credits: zmd22. Status: released in 3.7.3.
+Status: the runtime-performance candidate was accepted on a real Disc as faster and good; MSA
+compilation was evaluated with the pinned toolchain and left disabled.
 
 ### Project and verification
 
 Before, checks and notes were spread across ad-hoc commands and prose. Now the project keeps
 OpenSpec specs and archived changes, audit documents (`POWER_AUDIT`, `SCREEN_AUDIT`, `TOUCH_AUDIT`),
 host diagnostics (`runtime_perf_test`, `power-test`, `touch-test`, `motion-test`,
-`screen_audit_test`), game and CJK tests, and a pinned MIPS toolchain build flow.
-
-Credits: zmd22.
+`screen_audit_test`), game tests, and a pinned MIPS toolchain build flow.
 
 **Verification notes:** host tests cover the dev features. Runtime performance was accepted on the
 real Disc. Automatic firmware download, final device touch/motion/layout/game reviews and native
