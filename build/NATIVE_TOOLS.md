@@ -29,6 +29,19 @@ machines - not just copies of the build host's dynamically-linked binaries.
   runtime). `usbboot.c` is a single libusb-only file (no udev / no Linux-isms), so
   it builds on macOS as-is. Then `build/build-macos.sh` packages the app.
 
+## Windows x86_64
+
+`build/build-windows-tools.sh` (run in MSYS2 x86_64) produces `vendor/windows-x86_64/`:
+`mksquashfs.exe`, `unsquashfs.exe`, `usbboot.exe`, `bind_winusb.exe`, `msys-2.0.dll`,
+the two device blobs and a `MANIFEST.txt` receipt. Sources and hashes are pinned in
+`build/windows-build.lock`; `corresponding-source/msys2-squashfs.patch` and the existing
+squashfs-tools/LZO/libusb archives are hashed before extraction. The tools link only Windows OS
+DLLs, UCRT contracts (usbboot) and the single adjacent MSYS2 runtime DLL; `bundle.py` checks the
+PE import closure and manifest before launch. `build/fetch-windows-sources.sh` fetches and
+authenticates the pinned MSYS2 runtime source separately; `build/build-windows.ps1` builds the
+onedir GUI/CLI PyInstaller package. Details: `build/WINDOWS_FROZEN_DEPENDENCIES.md` and
+`licenses/windows/README.md`.
+
 ## Pinned macOS arm64 build inputs
 
 `vendor/setup-macos.sh` requires Homebrew squashfs 4.7.5, libusb 1.0.30,

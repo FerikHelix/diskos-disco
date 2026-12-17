@@ -11,8 +11,8 @@ installer by itself, and contains no FiiO firmware, music, keys or account data.
 Start from FiiO's stock firmware **V2.57**, not from upstream diskOS or another build (restore stock first). You also
 need FiiO's V2.57 firmware ZIP and a USB data cable.
 
-- **Windows:** download `diskOS-Disco-for-Windows.zip` from the release page, extract it and run `diskOS-Disco.exe`
-  (experimental). [Windows guide](https://github.com/zmd22/diskos-disco/blob/v3.7.2/docs/WINDOWS.md)
+- **Windows:** download `diskOS-Disco-for-Windows.zip` from the release page, extract the whole folder and run
+  `diskos-installer.exe` (experimental). [Windows guide](https://github.com/zmd22/diskos-disco/blob/v3.7.2/docs/WINDOWS.md)
 - **Linux:** install the Fedora or Arch package (experimental,
   [Linux guide](https://github.com/zmd22/diskos-disco/blob/v3.7.2/docs/LINUX.md)), or use the command line from the
   source ([README](https://github.com/zmd22/diskos-disco/blob/v3.7.2/README.md#install)).

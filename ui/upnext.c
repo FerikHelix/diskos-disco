@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright (C) 2026 diskOS contributors */
 #include "screens.h"
+#include "power_sched.h"
 #include "theme.h"
 #include "theme_kit.h"
 #include "config.h"
@@ -167,7 +168,9 @@ static void un_rebuild(void){
 }
 
 /* While open: follow track changes, and retry a queue that was being rebuilt. */
+static int upnext_want(void *ctx){(void)ctx;return screen_current()==SCR_UPNEXT;}
 static void un_watch_cb(lv_timer_t *t){
+    if(screen_current()!=SCR_UPNEXT || ui_display_is_off()) return;
     (void)t;
     if(screen_current() != SCR_UPNEXT){ lv_timer_delete(g_un_watch); g_un_watch = NULL; return; }
     if(g_un_retry && g_un_retries < UN_RETRY){ g_un_retries++; un_rebuild(); return; }
@@ -198,7 +201,7 @@ void upnext_create(lv_obj_t *root){
 void upnext_refresh(void){
     g_un_retries = 0;
     un_rebuild();
-    if(!g_un_watch) g_un_watch = lv_timer_create(un_watch_cb, 1000, NULL);
+    if(!g_un_watch){ g_un_watch = lv_timer_create(un_watch_cb, 1000, NULL); ui_power_watch(g_un_watch, upnext_want, NULL); }
 }
 
 void upnext_open(void){ screen_show(SCR_UPNEXT); }

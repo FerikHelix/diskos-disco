@@ -1,4 +1,5 @@
 #include "simple_theme.h"
+#include "power_sched.h"
 #include "null_theme.h"
 #include "onboarding.h"
 #include "version.h"
@@ -1821,6 +1822,8 @@ void app_launch(const char *exec){
     }
     if(!strcmp(exec, APP_BUILTIN_SHELF)){discshelf_landing();return;}
     if(!strcmp(exec, APP_BUILTIN_RUNNER)){runner_landing();return;}
+    if(!strcmp(exec, APP_BUILTIN_FLAPPY)){flappy_landing();return;}
+    if(!strcmp(exec, APP_BUILTIN_INVADERS)){invaders_landing();return;}
     if(!strcmp(exec, APP_BUILTIN_SPHERE)){ sphere_ui_landing(); return; }   /* built in: a screen of mq_ui */
     if(!strcmp(exec, APP_BUILTIN_STATS)){
         stats_landing();
@@ -3687,7 +3690,7 @@ int main(int argc, char **argv){
         { static time_t last_slow;
           if(prof_h>=150000000ULL && (!last_slow || pb.tv_sec-last_slow>=10)){
               last_slow=pb.tv_sec;
-              fprintf(stderr,"slow UI frame: %llu ms screen=%d animations=%u\n",prof_h/1000000ULL,screen_current(),(unsigned)lv_anim_count_running());
+              fprintf(stderr,"slow UI frame: %llu ms screen=%d animations=%u transition=%d gen=%u\n",prof_h/1000000ULL,screen_current(),(unsigned)lv_anim_count_running(),screen_transition_active(),(unsigned)screen_transition_generation());
           }
         }
         /* (boot watchdog was already disarmed before the loop, after the first frame
@@ -4133,7 +4136,8 @@ int main(int argc, char **argv){
         polls_set_paused(bl_state == 2);
         int was_screen_off=g_screen_off;
         g_screen_off = (bl_state == 2);
-        if(was_screen_off && !g_screen_off)ui_clock_refresh();
+        ui_power_sync();
+        if(was_screen_off && !g_screen_off){ ui_clock_refresh(); runner_display_wake(); flappy_display_wake(); invaders_display_wake(); }
         if(th_zune()&&was_screen_off!=g_screen_off){void zsaver_set_visible(int);zsaver_set_visible(!g_screen_off&&screen_current()==SCR_SAVER);quicksettings_zune_visible(!g_screen_off&&screen_current()==SCR_QUICK);}
         /* A's day/night appearance switches at an idle boundary, preserving the user's manual variant. */
         if(bl_state==2 && theme_auto_supported() && (simple_cfg_get_int("theme_variant",0)==2) && !theme_outdoor()){

@@ -1,6 +1,7 @@
 # Publishes verified prepared firmware for a version tag or a version bump on main.
 # The matching tag is created only after packaging succeeds. The ready-built interface (payload/mq_ui)
-# plus the standalone apps, the Windows app, complete ZIP and checksums as downloads, with the notes from docs/releases/<tag>.md. Push a tag and the release appears.
+# plus the complete source/licence ZIP and checksums as downloads. The native Windows ZIP is built
+# separately on a qualified Windows 11 x64 host (build/build-windows.ps1). Push a tag and the release appears.
 name: Release
 
 on:
@@ -41,14 +42,8 @@ jobs:
       - name: Verify tag, source and prepared firmware
         run: python3 tools/check-release.py --tag "${{ steps.version.outputs.tag }}"
 
-      - name: Build the Windows app and its Linux environment
-        run: |
-          set -e
-          sudo apt-get update
-          sudo apt-get install -y mono-devel debootstrap
-          sh windows/build.sh
-          sudo sh windows/wsl/build-env.sh
-          sudo chown -R "$(id -u):$(id -g)" windows/out vendor
+      # The Windows ZIP is built natively on a Windows 11 x64 host (build/build-windows.ps1)
+      # and requires the real-Disc qualification in docs/WINDOWS.md before publication.
 
       - name: Collect the release files
         run: |

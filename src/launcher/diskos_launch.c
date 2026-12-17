@@ -1,5 +1,5 @@
-/* SPDX-License-Identifier: MIT */
-/* Copyright (c) 2026 diskOS contributors */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright (C) 2026 diskOS contributors */
 /* diskos-launch: read-only launcher for the diskOS UI (installed at /opt/diskos/bin/diskos-launch).
  *
  * The boot hook runs `diskos-launch /usr/data/mq_ui [args]` instead of exec'ing the writable /usr/data path

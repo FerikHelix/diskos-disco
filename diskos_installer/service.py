@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 diskOS contributors
 """Application service - the install / restore-stock / remove flows, independent
 of any front-end. CLI and GUI both call these with a Reporter and a `confirm`
 callback, so the two front-ends can never diverge in behaviour or safety checks.
@@ -13,7 +15,19 @@ Each flow returns a result dict; raises BuildError/FlashError on failure.
 import os
 import time
 
-from . import basegate, bundle, flasher, imagebuild, state
+from . import basegate, bundle, firmware_catalogue, firmware_fetch, flasher, imagebuild, state
+
+
+def _acquire_firmware(params, rep):
+    """Obtain the matching official ZIP when the user supplied no local file."""
+    version = params.get("firmware_version") or firmware_catalogue.DEFAULT_VERSION
+    rep.status(f"Firmware not supplied locally - obtaining the verified official archive for {version}")
+    return firmware_fetch.acquire(
+        version,
+        rep=rep,
+        run_lock=params.get("run_lock"),
+        cancel=params.get("cancel_event"),
+    )
 
 
 def _padded_stock(stock_sq):
@@ -165,11 +179,9 @@ def do_install(params, rep, confirm):
     stock_sq = os.path.join(work, "stock_rootfs.squashfs")
     if params.get("stock"):
         imagebuild._copyfile(params["stock"], stock_sq)
-    elif params.get("firmware"):
-        imagebuild.extract_stock_rootfs(params["firmware"], stock_sq, work, rep=rep)
     else:
-        raise imagebuild.BuildError("need a firmware .zip or a stock rootfs.squashfs.", code="E140",
-                                   action="pass your official FiiO firmware .zip")
+        firmware_zip = params.get("firmware") or _acquire_firmware(params, rep)
+        imagebuild.extract_stock_rootfs(firmware_zip, stock_sq, work, rep=rep)
     # Validate the stock image is a genuine, supported, known-good Disc rootfs BEFORE it overwrites
     # the saved recovery copy - so a wrong/corrupt image can't destroy a good recovery then abort.
     # The install policy (INSTALL_FW) is checked here too, for the same reason: refusing an unsupported
@@ -223,6 +235,14 @@ def do_restore(params, rep, confirm):
     writer first proves the Disc's kernel + recovery belong to that firmware - a V2.40 backup is never written onto a
     V2.57 Disc."""
     pending = None
+    if not params.get("firmware"):
+        pst, why = state.pointer_status()
+        if pst == "damaged":
+            raise flasher.FlashError(
+                f"the saved stock backup record is damaged: {why}", code="E145",
+                action="restore with FiiO's firmware .zip instead (restore-stock --firmware <zip>)")
+        if not state.have_stock_image():
+            params = dict(params, firmware=_acquire_firmware(params, rep))
     if params.get("firmware"):
         work = state.build_dir()
         stock_sq = os.path.join(work, "stock_rootfs.squashfs")
@@ -234,15 +254,6 @@ def do_restore(params, rep, confirm):
         pending = _stage_stock(stock_sq, mver, rep, "restore --firmware")
         stock_bin = state.generation_paths(pending)[0]
     else:
-        pst, why = state.pointer_status()
-        if pst == "damaged":
-            raise flasher.FlashError(
-                f"the saved stock backup record is damaged: {why}", code="E145",
-                action="restore with FiiO's firmware .zip instead (restore-stock --firmware <zip>)")
-        if not state.have_stock_image():
-            raise flasher.FlashError(
-                "no saved bone-stock image", code="E141",
-                action="provide FiiO's firmware .zip so I can rebuild your stock rootfs image")
         stock_bin, _ = state.stock_paths()
         # An OLD saved backup (from a prior installer that built 580-block/76 MB images) can be smaller than
         # IMG_SIZE; the 768-block writer needs the full partition-size image, so repad a short one first.

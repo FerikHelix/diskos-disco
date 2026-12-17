@@ -22,7 +22,7 @@ Paths are relative to the repo root. Read code together with its config and rout
 | Network services | `ui/bt.c`, `ui/wifi.c`, `ui/weather.c`, `ui/lyrics.c`, `ui/lastfm.c`, Sendspin modules |
 | Built-in apps | `ui/apps.c`, `ui/appshelf.c`, `ui/discshelf/`, `ui/boomshine/`, SongSphere and Roulette modules |
 | Artwork and caches | `ui/art.c`, `ui/artcache.c`, `ui/artdec_inproc.c` and helper/tool sources |
-| Initial installation | `diskos_installer/`, `install.sh`, `src/launcher/`, `src/usbboot/`, `flash/`, `windows/` |
+| Initial installation | `diskos_installer/`, `install.sh`, `src/launcher/`, `src/usbboot/`, `src/windows-driver/`, `flash/`, `build/build-windows*` |
 | Boot selection and signed updates | `payload/` boot/verification scripts, `diskos_installer/imagebuild.py`, `ui/tools/owner-keys/` |
 | Build and packaging | `ui/Makefile`, `ui/tools/build_device.py`, `build/`, `tools/check-release.py`, `tools/package-release.py`, `.github/workflows/` |
 | Verification | `tests/`, `ui/tests/` |

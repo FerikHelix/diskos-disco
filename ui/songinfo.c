@@ -381,10 +381,10 @@ void songinfo_create(lv_obj_t *root)
         lv_obj_add_flag(g_ring,LV_OBJ_FLAG_HIDDEN);
         lv_obj_remove_flag(g_header,LV_OBJ_FLAG_HIDDEN);
         lv_obj_remove_flag(g_header,THEME_TITLE_STEPPED);
-        lv_obj_set_size(g_header,232,44);lv_obj_set_pos(g_header,88,28);
-        lv_obj_set_style_text_font(g_header,TF(HEADER),0);
+        lv_obj_set_size(g_header,150,22);lv_obj_set_pos(g_header,126,38);
+        lv_obj_set_style_text_font(g_header,TF(HEADER_SM),0);lv_obj_set_style_text_letter_space(g_header,0,0);
         lv_obj_t *back=lv_obj_get_child(root,lv_obj_get_index(g_header)-1);
-        if(back)lv_obj_set_x(back,42);
+        if(back)lv_obj_set_pos(back,68,32);
         lv_obj_set_size(g_cover,56,56);lv_obj_align(g_cover,LV_ALIGN_TOP_LEFT,50,82);lv_obj_set_style_radius(g_cover,0,0);
         lv_obj_set_width(g_title,190);lv_obj_set_style_text_font(g_title,TF(UI_24),0);lv_obj_set_style_text_align(g_title,LV_TEXT_ALIGN_LEFT,0);lv_obj_align(g_title,LV_ALIGN_TOP_LEFT,118,83);
         lv_obj_set_width(g_artist,190);lv_obj_set_style_text_font(g_artist,TF(UI_16),0);lv_obj_set_style_text_align(g_artist,LV_TEXT_ALIGN_LEFT,0);lv_obj_align(g_artist,LV_ALIGN_TOP_LEFT,118,113);
@@ -643,7 +643,7 @@ void songinfo_set(const track_state_t *st)
 
     /* Audiobook: relabel to "Book details" and turn the Album slot into reading progress. */
     int book = mdb_is_book_path(st->path);
-    if(g_header){if(th_null()){lv_label_set_text(g_header,book?"BOOK INFO":"TRACK INFO");lv_obj_set_style_text_font(g_header,TF(HEADER),0);}else theme_title_text(g_header, book ? "Book details" : "Song Info");}
+    if(g_header){if(th_null()){lv_label_set_text(g_header,book?"BOOK INFO":"TRACK INFO");lv_obj_set_style_text_font(g_header,TF(HEADER_SM),0);}else theme_title_text(g_header, book ? "Book details" : "Song Info");}
     lv_label_set_text(g_key[F_ARTIST],   th_null()?(book?"AUTHOR":"ARTIST"):(book ? "Author" : "Artist"));
     lv_label_set_text(g_key[F_ALBUM],    th_null()?(book?"READ":"ALBUM"):(book ? "Progress" : "Album"));
     lv_label_set_text(g_key[F_DURATION], th_null()?"LENGTH":(book ? "Total length" : "Duration"));

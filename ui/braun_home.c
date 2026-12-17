@@ -1,4 +1,5 @@
 #include "battery.h"
+#include "power_sched.h"
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright (C) 2026 diskOS contributors */
 /* Home in the Braun theme: a Braun wall clock on the grille (the face drawn once into a canvas; only the
@@ -37,9 +38,10 @@ static void hand(lv_obj_t *l, lv_point_precise_t *p, float deg, int len, int bac
     p[1].x = CX + len * cosf(an);  p[1].y = CY + len * sinf(an);
     lv_line_set_points(l, p, 2);
 }
+static int bhome_want(void *ctx){(void)ctx;return screen_current()==SCR_HOME;}
 static void tick_cb(lv_timer_t *t){
     (void)t;
-    if(screen_current() != SCR_HOME) return;
+    if(screen_current() != SCR_HOME || ui_display_is_off()) return;
     time_t now = time(NULL); struct tm tm; localtime_r(&now, &tm);
     hand(g_hh, g_hp, (tm.tm_hour % 12 + tm.tm_min / 60.0f) * 30, HAND_H, 0);
     hand(g_mm, g_mp, (tm.tm_min + tm.tm_sec / 60.0f) * 6, HAND_M, 0);
@@ -103,7 +105,7 @@ void bhome_create(lv_obj_t *root){
         lv_label_set_long_mode(g_title,LV_LABEL_LONG_DOT);lv_label_set_long_mode(g_artist,LV_LABEL_LONG_DOT);
         br2_keep_tree(root);
     }
-    g_tick = lv_timer_create(tick_cb, 1000, NULL);
+    if(!g_tick){ g_tick = lv_timer_create(tick_cb, 1000, NULL); ui_power_watch(g_tick, bhome_want, NULL); }
     tick_cb(NULL); { time_t now = time(NULL); struct tm tm; localtime_r(&now, &tm);   /* first paint even before Home shows */
         hand(g_hh, g_hp, (tm.tm_hour % 12 + tm.tm_min / 60.0f) * 30, HAND_H, 0); hand(g_mm, g_mp, tm.tm_min * 6, HAND_M, 0); hand(g_ss, g_sp, tm.tm_sec * 6, HAND_S, 18); }
 }

@@ -1,5 +1,5 @@
-# SPDX-License-Identifier: MIT
-# Copyright (c) 2026 diskOS contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 diskOS contributors
 # Arch Linux package of the diskOS Disco! Linux app. Built by build/linux-packages/build.sh (in an Arch container);
 # DISCO_REPO points at the repository and DISCO_VERSION is the interface version.
 pkgname=diskos-disco

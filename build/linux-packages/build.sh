@@ -1,6 +1,6 @@
 #!/bin/sh
-# SPDX-License-Identifier: MIT
-# Copyright (c) 2026 diskOS contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 diskOS contributors
 #
 # Build the Fedora (.rpm) and Arch (.pkg.tar.zst) packages of the diskOS Disco! Linux app, each in its own distro's
 # container, into build/linux-packages/out/. Needs podman and the static tools in vendor/linux-x86_64.

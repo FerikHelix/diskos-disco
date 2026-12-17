@@ -897,6 +897,17 @@ static void overwrite_anim_property(lv_anim_t * dest, const lv_anim_t * src, lv_
  * Refresh the label with its text stored in its extended data
  * @param label pointer to a label object
  */
+/* Scroll offsets are decorative motion: do not keep hidden screens (or hidden
+ * panels) in the LVGL animation list, where they would burn a frame timer and
+ * consume the shared motion budget. */
+static bool label_is_hidden(lv_obj_t * obj)
+{
+    for(lv_obj_t * o = obj; o; o = lv_obj_get_parent(o)) {
+        if(lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return true;
+    }
+    return false;
+}
+
 static void lv_label_refr_text(lv_obj_t * obj)
 {
     lv_label_t * label = (lv_label_t *)obj;
@@ -922,7 +933,14 @@ static void lv_label_refr_text(lv_obj_t * obj)
     lv_obj_refresh_self_size(obj);
 
     /*In scroll mode start an offset animation*/
-    if(label->long_mode == LV_LABEL_LONG_SCROLL) {
+    if((label->long_mode == LV_LABEL_LONG_SCROLL || label->long_mode == LV_LABEL_LONG_SCROLL_CIRCULAR) &&
+       label_is_hidden(obj)) {
+        lv_anim_delete(obj, set_ofs_x_anim);
+        lv_anim_delete(obj, set_ofs_y_anim);
+        label->offset.x = 0;
+        label->offset.y = 0;
+    }
+    else if(label->long_mode == LV_LABEL_LONG_SCROLL) {
         const lv_anim_t * anim_template = lv_obj_get_style_anim(obj, LV_PART_MAIN);
         uint32_t anim_time = lv_obj_get_style_anim_duration(obj, LV_PART_MAIN);
         if(anim_time == 0) anim_time = LV_LABEL_DEF_SCROLL_SPEED;

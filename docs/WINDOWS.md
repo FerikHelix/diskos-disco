@@ -2,18 +2,12 @@
 
 [README](../README.md) · [Tour](DISCO_TOUR.md) · [SD updates](UPDATING.md)
 
-Good news: you don't need to touch a command line. The Windows app checks your PC, sets everything up, installs
-Disco on your Disc and makes updates for the SD card. Give it about half an hour the first time.
+The Windows installer is a native app: no virtual machine, Linux environment or USB bridge is needed. It checks
+your PC, sets up Microsoft's built-in WinUSB driver with one administrator approval, downloads and verifies FiiO's
+official firmware, installs Disco on your Disc and makes updates for the SD card. Give it about half an hour the
+first time.
 
 **[Download diskOS-Disco-for-Windows.zip](https://github.com/zmd22/diskos-disco/releases/latest/download/diskOS-Disco-for-Windows.zip)**
-
-<p align="center">
-  <a href="https://www.youtube.com/watch?v=BAjo35i0ULM">
-    <img src="https://img.youtube.com/vi/BAjo35i0ULM/maxresdefault.jpg" alt="Disco demo video" width="720">
-  </a>
-  <br>
-  <em>▶ Watch the Disco demo on YouTube</em>
-</p>
 
 > [!NOTE]
 > A few honest words first: Disco is a hobby project, provided as-is. The Windows app has worked well for people,
@@ -24,118 +18,91 @@ Disco on your Disc and makes updates for the SD card. Give it about half an hour
 
 | You'll need | |
 |---|---|
-| A PC | Windows 11, 64-bit (not ARM), with about 10 GB free. Windows 10 22H2 might work but isn't tested. |
-| Virtualization | Turned on. The app checks and shows you how. |
-| Internet | Once, to set up. Installing on the Disc itself works offline. |
+| A PC | Native Windows 11 x64, with about 10 GB free. Windows 10 22H2 might work but isn't tested. ARM and 32-bit Windows are not supported. |
+| Internet | For the first install, so the app can download FiiO's firmware. A matching local firmware ZIP also works offline. |
 | Your Disc | On FiiO firmware **V2.57**, charged, and connected with a USB **data** cable straight to the PC (no hub). |
-| FiiO's firmware | `SNOWSKY_DISC_update_20260909_v257.zip` from FiiO. |
+| FiiO's firmware | Downloaded and verified automatically: `SNOWSKY_DISC_update_20260909_v257.zip`. You can instead choose a local ZIP in Advanced options. |
 
 Install over FiiO's stock V2.57, not over another diskOS build.
 
-**Updating from an older version of the app?** Click **Set up again** once on the Setup tab. Otherwise it keeps
-installing the version it was first set up with.
-
 ## Getting started
 
-1. Extract the whole ZIP. Keep `diskOS-Disco.exe` and `diskos-wsl.tar.gz` in the same folder.
-2. Run `diskOS-Disco.exe`. Windows may say *"Windows protected your PC"*, because the app isn't code-signed. Click
-   **More info › Run anyway**.
-3. Read **Good to know** and click **I understand, continue**.
+1. Extract the **whole** ZIP and keep `diskos-installer.exe`, `diskos-installer-cli.exe`, `_internal` and the other
+   files together in the same folder.
+2. Run `diskos-installer.exe`. Windows may say *"Windows protected your PC"*, because the app isn't code-signed.
+   Click **More info › Run anyway**.
+3. The single install screen checks Windows, the bundled tools, the interface files and the Disc. Windows does not
+   need administrator rights except for the one-time **Set up USB driver** step.
 
-<p align="center"><img src="windows/disclaimer.png" width="420" alt="Good to know"></p>
+The app reads:
 
-The app has five tabs, and you'll go through them roughly left to right: **Check**, **Setup**, **Install**, then
-**Update** and **Restore** whenever you need them. The screenshots below are from an earlier layout, but the buttons
-are the same.
+- **Firmware:** defaults to FiiO's official V2.57 ZIP, downloaded from FiiO and verified by exact size and SHA-256
+  before use. Cached only after verification, so later installs/restores reuse it.
+- **Interface:** the latest bundled `mq_ui`; no separate file is needed.
+- **Update keys:** new keys go in `Documents\diskOS Keys`, or use an existing keys folder. A Disc only accepts
+  updates signed with the keys it was installed with, so back the folder up.
+- **Disc:** switch the Disc off, hold **Volume Down** and plug in USB. The screen stays black; that's normal. The
+  app finds it automatically.
 
-The app doesn't need admin rights. Windows only asks for permission twice: to install WSL, and the first time it
-shares the Disc's USB connection.
-
-## Check
-
-<p align="center"><img src="windows/check.png" width="420" alt="Check: the PC check, all green"></p>
-
-The app looks at your PC and tells you what's missing. Work from the top down, then click **Check again** until
-everything is green.
-
-| If this is red | Do this |
-|---|---|
-| Windows 11 x64 | The app shows what's supported. |
-| Virtualization | **How to turn it on** opens Microsoft's guide for your BIOS/UEFI. |
-| WSL | **Install WSL**, then restart Windows. |
-| usbipd-win | **Install USB bridge**. |
-| Disk space | Free up about 10 GB. |
-| Pending restart | **Restart now**. |
-
-**Copy report** copies the results, handy if you need to ask for help.
-
-## Setup
-
-<p align="center"><img src="windows/prepare.png" width="480" alt="Setup: diskOS's own Linux environment, ready"></p>
-
-Click **Set up**. The app prepares its own small Linux environment, which takes a minute or two and runs only while
-the app needs it. Your other WSL setups, if you have any, are left alone.
-
-- **Test it** runs the self-test again. **Remove it** deletes the environment. Your stock backup is kept in a
-  normal Windows folder, so removing the environment never loses it.
-- If it says **Needs updating** after you got a new version of the app, click **Set up again**.
-
-## Install
-
-<p align="center"><img src="windows/install.png" width="480" alt="Install: firmware, version, keys, Disc connected"></p>
-
-1. **Firmware:** pick FiiO's V2.57 ZIP.
-2. **Version:** **The latest release** (downloaded and checked for you), or an `mq_ui` file you already have.
-   Offline, the app offers the version it came with.
-3. **Update keys:** these let you install updates from the SD card later. First time? Choose **Create new update
-   keys**; they're saved to `Documents\diskOS Keys`. Installed Disco before? Choose **Use my existing keys folder**,
-   because a Disc only accepts updates signed with the keys it was installed with.
-4. **Connect:** switch the Disc off, hold **Volume Down** and plug it in. The screen stays black; that's normal. Click
-   **Find my Disc** and allow USB sharing if Windows asks.
-5. Click **Install** and confirm. The app backs up the Disc's original system first, then installs Disco. This takes
-   about 20 minutes. Don't unplug; the app keeps your PC awake.
-6. When it says **Done**, unplug the Disc and switch it on. Disco finishes setting itself up on the first start.
+Click **Install diskOS Disco!** and confirm. If the Disc appears with no usable WinUSB binding, click
+**Set up USB driver** and approve the administrator prompt (Windows may ask for administrator credentials). That
+only binds Microsoft's built-in WinUSB driver to this exact Disc; no flash starts during setup. The installer then
+backs up the Disc's original system and installs Disco. The flash takes about 20 minutes: keep the Disc connected
+and keep the PC awake until it says **Done**.
 
 > [!IMPORTANT]
 > Copy `Documents\diskOS Keys` somewhere safe and private. Without it you'll have to reinstall to update, and anyone
 > who has `leaf.key` could install updates on your Disc.
 
-## Update from the SD card
+## Advanced options
 
-<p align="center"><img src="windows/update.png" width="480" alt="Update: a signed update for the SD card"></p>
+Click **Advanced options** on the same screen for:
 
-When a new version comes out, you don't need to reinstall. This works on any PC, as long as you have your keys.
+- **Firmware version:** choose V2.57 (default), V2.40, V2.28 or V2.09, downloaded from FiiO and verified. Or click
+  **Choose…** and pick a matching official FiiO firmware ZIP you already have for an offline install.
+- **Interface:** the bundled interface, or an `mq_ui` file on this PC.
+- **Update keys:** create new keys or choose your existing keys folder.
+- **Update from the SD card:** sign a version with your keys and write the six-file `diskos-update` folder to a
+  removable SD card (or a folder you choose). Signing needs your existing keys; put the card in the Disc and choose
+  **Settings › System › Maintenance › Update from SD Card › Update**, then restart, or see [Updating](UPDATING.md).
+- **Restore stock:** put FiiO's firmware back using the backup made during install (your music stays), or choose a
+  matching official ZIP / download the pinned version automatically.
+- **Delete this installer's saved files:** remove the saved stock image, verified firmware cache and build files.
+  Your keys and the Disc are not touched.
 
-1. **Version:** the latest release (checked for you) or a local `mq_ui`.
-2. **Keys:** your install keys. The app finds them in `Documents\diskOS Keys`.
-3. **SD card:** the Disc's card in a card reader, or the Disc itself in USB storage mode. Or choose **Save to a folder
-   instead** and copy the files over yourself.
-4. Click **Make the update**. The app writes six files into a `diskos-update` folder on the card.
-5. On the Disc: **Settings › System › Maintenance › Update from SD Card › Update**, then restart.
-6. Play some music for a few minutes and the update stays. If anything goes wrong, the Disc goes back to the previous
-   version on its own.
+## Firmware download problems
 
-More detail in [Updating](UPDATING.md).
+Downloads use HTTPS to FiiO's firmware hosts only, follow at most five redirects to allowed hosts, and respect the
+usual `HTTPS_PROXY`/`NO_PROXY` environment variables. `SSL_CERT_FILE` can add a CA bundle. The installer never
+redistributes FiiO firmware; **Delete this installer's saved files** deletes the verified cache too.
 
-## Restore
-
-Puts the Disc back exactly as it was before you installed Disco, using the backup made during install. Your music
-stays. Connect the Disc the same way as for installing (off, hold Volume Down, plug in).
-
-Just want FiiO's interface for a while? No need to restore:
-**Settings › System › Controls › Default UI › Stock** does it, and you can switch back the same way.
+| Code | What to do |
+|---|---|
+| `E160`-`E162` | Download error/timeout: check the connection and retry. |
+| `E163` | Download took too long: retry, or download the ZIP in a browser and use Advanced options to pick it. |
+| `E164` | TLS/certificate check failed: check the computer's date and network proxy/TLS settings, or use a local ZIP. |
+| `E165` | FiiO returned an HTTP error: try again later, or use a local ZIP. |
+| `E166` | URL/redirect refused: the download host was not FiiO's allowlisted HTTPS host; use a local ZIP. |
+| `E167`-`E168` | Size or SHA-256 mismatch: the transfer was incomplete or not the pinned official file; retry, or use a local ZIP. |
+| `E169` | Disk full: free space and retry. |
+| `E170` | Download cancelled: the partial file was removed; retry starts from byte zero. |
 
 ## Fixing problems
 
 | What you see | Try this |
 |---|---|
 | "Windows protected your PC" | **More info › Run anyway**. |
-| Install WSL does nothing | Accept the Windows permission prompt, restart Windows and open the app again. |
-| Virtualization stays red | Turn on VT-x (Intel) or AMD-V / SVM (AMD) in your BIOS/UEFI settings. |
-| Setup says **Package missing** | Extract the whole ZIP and keep `diskos-wsl.tar.gz` next to the app. |
-| **No Disc found** | Switch the Disc off, hold Volume Down, plug in. Use a data cable and no hub. |
-| **Didn't reach diskOS** | Unplug, switch the Disc off, hold Volume Down, plug in again and click **Find my Disc**. The log shows what went wrong. |
-| Install stops | Nothing is written to the Disc until the very last step, so just start again from Volume Down. Still stuck? Click **Copy report** and open an [issue](https://github.com/zmd22/diskos-disco/issues). |
+| Unsupported host (`E101`) | The installer needs native Windows 11 x64; ARM, 32-bit Windows and non-native Python are not supported. |
+| Missing or stale tools (`E102`, `E103`, `E104`, `E117`) | Extract the complete ZIP again, keeping `_internal` next to the EXE. Don't copy a lone EXE out of the folder. |
+| **No Disc found** (`E110`) | Switch the Disc off, hold Volume Down, plug in a USB data cable directly (no hub), then click **Look again**. |
+| More than one mask-ROM device (`E111`) | Unplug other Ingenic devices and retry. |
+| WinUSB not bound (`E114`) | Click **Set up USB driver** and approve the administrator prompt. |
+| WinUSB access check failed (`E115`, `E128`) | Reconnect the Disc in mask-ROM mode, close other USB tools and retry, or power-cycle into fresh mask-ROM mode. |
+| Sleep could not be inhibited (`E116`) | Fix Windows power-request access or power settings and retry preflight. |
+| Administrator approval cancelled (`E118`) | Click **Set up USB driver** again when ready. |
+| Administrator credentials needed (`E119`) | Ask an administrator to approve driver setup. |
+| Device or driver changed (`E126`, `E127`) | Reconnect only the Disc; an unfamiliar driver is never replaced. Check the driver state before retrying. |
+| Install stops (`E2xx`, `E3xx`) | Nothing is written before preflight or the base check passes. Keep the log and [open an issue](https://github.com/zmd22/diskos-disco/issues); if flashing already started and the result is unknown/timed out (`E301`, `E302`, `E303`, `E310`, `E321`), wait at least 25 minutes and follow `RECOVERY.txt` in the extracted ZIP. |
 | The SD update is refused | Use the keys you installed with, and copy all six files. See [Updating](UPDATING.md#troubleshooting). |
 | The Disc starts in FiiO's interface | Hold Volume Up while switching on, then set **Settings › System › Controls › Default UI** to **diskOS**. |
 | Odd behaviour after another diskOS build | **Settings › System › Maintenance › Reset diskOS Settings**. |
@@ -144,30 +111,66 @@ More ways back: [Going back](../README.md#going-back) and [Flashing and switchin
 
 ## What the app puts on your PC
 
-- **WSL** and **usbipd-win**, which you installed through the app. Remove them in Windows **Settings › Apps** if
-  you like.
-- **The app's Linux environment** in `%LOCALAPPDATA%\diskOS-Disco\wsl`. Remove it on the Setup tab.
-- **App data** in `%LOCALAPPDATA%\diskOS-Disco`: the stock `backup`, the last `update` and a helper script. Keep
-  `backup` if you might want to restore stock one day.
-- **Your keys** in `Documents\diskOS Keys`, if the app made them.
+Everything is per-user under `%LOCALAPPDATA%\diskos-installer` (or `DISKOS_INSTALLER_HOME` if set):
 
-Nothing else is installed, and nothing runs when Windows starts.
+- `stock\`: the saved stock image used by **Restore stock**. Keep it if you might restore later.
+- `firmware\`: verified downloaded FiiO firmware ZIPs. Delete them from Advanced options at any time.
+- `build\`, `state.json`, logs: the last build and record.
+
+Your keys are in `Documents\diskOS Keys` if the app made them. The installer folder itself can be deleted to
+uninstall; nothing is installed system-wide and nothing runs when Windows starts. Driver setup uses Windows'
+built-in WinUSB driver only, not a third-party driver package.
+
+## Command line
+
+`diskos-installer-cli.exe` runs the same engine without the window:
+
+```powershell
+diskos-installer-cli.exe doctor
+diskos-installer-cli.exe install
+diskos-installer-cli.exe install --firmware "C:\Users\you\Downloads\SNOWSKY_DISC_update_20260909_v257.zip"
+diskos-installer-cli.exe install --firmware-version 240
+diskos-installer-cli.exe restore-stock
+diskos-installer-cli.exe remove
+```
+
+`install` without `--firmware` downloads and verifies the selected official version (V2.57 by default). Run
+`--help` for options; `-y` skips the final confirmation prompt. Never run setup with `sudo`/administrator privileges
+except the one-time driver setup prompt.
 
 ## Privacy
 
-The app only goes online to install WSL and usbipd-win and to download from GitHub: newer installer files when it
-starts, and the latest release when you install or update (both checksum-checked). Offline, it uses what it already
-has. Your firmware, keys and music stay on your PC. More in [Privacy](PRIVACY.md).
+The app goes online only to download the selected official firmware ZIP from FiiO's allowlisted HTTPS hosts
+(and, when connecting through a proxy, to that proxy). It does not check for or download app updates. Your
+firmware images, keys and music stay on your PC. More in [Privacy](PRIVACY.md).
 
 ## How it works
 
-The installer is a Linux program that needs direct access to the Disc over USB. The app runs it inside a small
-private Linux (WSL) environment of about 150 MB, and hands the Disc over to it with usbipd-win. It's the same
-installer, with the same safety checks, as on Linux.
+The installer is Python with a Tkinter interface, bundled with PyInstaller into `diskos-installer.exe` (windowed)
+and `diskos-installer-cli.exe` (console) sharing `_internal\`. It talks to the Disc through native Windows
+SetupAPI/WinUSB and a small elevated helper that binds Microsoft's built-in WinUSB driver. The verified native
+tools (`usbboot.exe`, `mksquashfs.exe`, `unsquashfs.exe`) and MSYS2 runtime DLL are bundled in
+`_internal\vendor\windows-x86_64\`; before any USB check the app re-hashes the tools against `MANIFEST.txt` and
+checks their PE DLL closure. `RECOVERY.txt` in the ZIP has the 25-minute wait instructions for an interrupted or
+unknown flash result.
 
-### Doing it by hand
+## Building the Windows package
 
-Prefer to do it yourself? Install WSL (Ubuntu) and usbipd-win, attach the Disc with `usbipd bind` and
-`usbipd attach --wsl --busid <BUSID> --auto-attach`, then follow the [Linux instructions](../README.md#install) inside
-Ubuntu. Add a udev rule with `GROUP="plugdev"`, because WSL has no login seat. The app's environment is built by
-[`windows/wsl/build-env.sh`](../windows/wsl/build-env.sh) and the app's source is in [`windows/`](../windows/).
+Native tools are built in MSYS2 x86_64:
+
+```sh
+bash build/build-windows-tools.sh     # writes vendor/windows-x86_64/
+bash build/fetch-windows-sources.sh   # fetch/authenticate the pinned MSYS2 runtime source (outside the checkout)
+```
+
+Then, from the repo root in native Windows x64 Python 3.11-3.14:
+
+```powershell
+powershell -File build/build-windows.ps1
+```
+
+The build checks pinned inputs in `build/windows-build.lock`, installs the hash-locked PyInstaller closure into a
+fresh venv, bundles `build/diskos-installer.spec`, writes `SHA256SUMS` and produces a deterministic
+`diskOS-Disco-for-Windows.zip`. See `build/WINDOWS_FROZEN_DEPENDENCIES.md` and `licenses/windows/README.md` for
+licences and corresponding source. A clean Windows 11 x64 run and real-Disc flash tests are required before a
+release is qualified.

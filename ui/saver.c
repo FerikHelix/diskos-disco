@@ -1,4 +1,5 @@
 #include "simple_theme.h"
+#include "power_sched.h"
 #include "null_theme.h"
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright (C) 2026 diskOS contributors */
@@ -227,9 +228,11 @@ static void *vinyl_worker(void *arg)
 }
 
 /* UI thread: install a finished decode if it belongs to the current track */
+static int saver_want(void *ctx){(void)ctx;return screen_current()==SCR_SAVER;}
 static void vinyl_poll(lv_timer_t *t)
 {
     (void)t;
+    if(screen_current()!=SCR_SAVER || ui_display_is_off()) return;
     pthread_mutex_lock(&g_vmu);
     if (!g_vres_ready) { pthread_mutex_unlock(&g_vmu); return; }
     uint8_t *buf = g_vres; unsigned gen = g_vres_gen;
@@ -280,7 +283,7 @@ static void vinyl_load_sharp_cover(void)
 {
     if (!g_vinyl || !g_have_track || !g_vpath[0]) { g_vbuf_valid = 0; vinyl_update_vis(); return; }
     if (g_vbuf_valid || g_vasked_gen == g_vgen) return;  /* already showing it, or already asked */
-    if (!g_vpoll) g_vpoll = lv_timer_create(vinyl_poll, 150, NULL);
+    if (!g_vpoll){ g_vpoll = lv_timer_create(vinyl_poll, 150, NULL); ui_power_watch(g_vpoll, saver_want, NULL); }
     pthread_mutex_lock(&g_vmu);
     if (!g_vwork_started) {
         pthread_t th;
@@ -339,7 +342,7 @@ static void set_hand(lv_obj_t *ln, lv_point_precise_t *pts, double deg, int len)
 static void saver_anim_cb(lv_timer_t *t)
 {
     (void)t;
-    if (g_style != 1 || screen_current() != SCR_SAVER) return;
+    if (g_style != 1 || screen_current() != SCR_SAVER || ui_display_is_off()) return;
     time_t now = time(NULL); struct tm lt; localtime_r(&now, &lt);
     static time_t br2_minute=-1;
     if(th_braun2()){if(br2_minute==now/60)return;br2_minute=now/60;}
@@ -547,7 +550,8 @@ void saver_create(lv_obj_t *root)
 
     relayout(simple_cfg_get_int("saver_style", 0));
     g_style = simple_cfg_get_int("saver_style", 0);
-    lv_timer_create(saver_anim_cb, 1000, NULL);   /* analog seconds hand */
+    static lv_timer_t *g_saver_anim_tm;
+    if(!g_saver_anim_tm){ g_saver_anim_tm = lv_timer_create(saver_anim_cb, 1000, NULL); ui_power_watch(g_saver_anim_tm, saver_want, NULL); }   /* analog seconds hand */
     g_rring = lv_arc_create(root);
     lv_obj_remove_style(g_rring, NULL, LV_PART_KNOB);
     lv_obj_clear_flag(g_rring, LV_OBJ_FLAG_CLICKABLE);

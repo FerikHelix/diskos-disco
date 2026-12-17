@@ -1,0 +1,55 @@
+diskOS Disco! Windows recovery
+
+Extract the whole ZIP and keep diskos-installer.exe, diskos-installer-cli.exe,
+_internal, RECOVERY.txt and the other sidecars in the same folder.
+
+If the app closes, USB is lost, a timeout (E303) or an UNKNOWN writer result
+happens after flashing may have started:
+1. Leave the Disc powered and connected for at least 25 minutes.
+2. Keep the computer awake. Do not retry, unplug or power-cycle during this wait:
+   the on-device writer may still be running by itself.
+3. After the wait, unplug and power-cycle the Disc. If it does not boot, power
+   it off, hold Volume Down and connect USB to enter mask-ROM mode (the screen
+   stays black).
+4. Use Restore stock, or the Linux installer with the same matching stock
+   backup. Restore the complete image; never resume at a guessed block or bypass
+   a firmware-base refusal.
+
+Keep the state folder: normally %LOCALAPPDATA%\diskos-installer, or
+DISKOS_INSTALLER_HOME if set. Preserve the saved stock backup under stock\
+(including uncommitted generations) and logs.
+
+The installer rebuilds the image and checks the Disc's kernel/recovery base
+before writing. If the base does not match, install FiiO's full official
+update for the selected version first and let it boot once, or choose the
+matching version in the installer. For restore, use the official FiiO ZIP
+matching the Disc's existing kernel and recovery:
+  diskos-installer-cli.exe restore-stock --firmware "C:\path\matching.zip"
+Never substitute a different version or bypass a refusal.
+
+SmartScreen: the EXE is unsigned. Choose More info > Run anyway. Keep the
+whole extracted folder together; if a bundled tool is missing or stale (E102 /
+E104 / E117), download and extract the release ZIP again.
+
+Usual error codes:
+- E101: native x64 Windows 10+ is required (no Linux subsystem, no ARM, no 32-bit).
+- E110: no Disc in mask-ROM mode. Power it off, hold Volume Down and connect a
+  USB data cable directly to the PC.
+- E111: more than one mask-ROM device; unplug the others.
+- E114: WinUSB is not bound; click Set up USB driver and approve the one-time
+  administrator prompt.
+- E115/E128: WinUSB access check failed; reconnect the Disc and retry.
+- E116: Windows sleep inhibition could not be held; fix power settings and
+  retry preflight.
+- E118: administrator approval was cancelled; retry when ready.
+- E119: administrator credentials are required for driver setup.
+- E126/E127: the device or driver changed, or an unfamiliar driver was found;
+  reconnect and check the state before trying again.
+- E16x: firmware download/TLS/size/SHA-256/cancel/disk error. Check the network,
+  date/time and free space, or choose a local official ZIP.
+- E2xx: firmware/image refused; check the official ZIP and free space, keep the
+  log. E301/E302/E303/E310/E321 are recovery/unknown flash results: follow the
+  25-minute wait above.
+
+The stock backup and downloaded firmware cache are under the state folder.
+Never distribute FiiO firmware or generated diskOS images.

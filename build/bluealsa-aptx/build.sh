@@ -1,6 +1,6 @@
 #!/bin/sh
-# SPDX-License-Identifier: MIT
-# Copyright (c) 2026 diskOS contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 diskOS contributors
 #
 # Build the opt-in aptX BlueALSA (see build-in-container.sh for what and why).
 #   SYSROOT=~/disc-sysroot-v257 build/bluealsa-aptx/build.sh [outdir]

@@ -18,6 +18,15 @@ playstate_test: ../playstate.c playstate_test.c ../playstate.h
 battcycle_test: ../battcycle.c battcycle_test.c ../battcycle.h
 	$(CC) $(CFLAGS) -I.. ../battcycle.c battcycle_test.c -o $@
 
+flappy_core_test: ../flappy_core.c flappy_core_test.c ../flappy_core.h
+	$(CC) $(CFLAGS) -I.. ../flappy_core.c flappy_core_test.c -o $@
+
+invaders_core_test: ../invaders_core.c invaders_core_test.c ../invaders_core.h
+	$(CC) $(CFLAGS) -I.. ../invaders_core.c invaders_core_test.c -o $@
+
+score_store_test: ../score_store.c score_store_test.c ../score_store.h
+	$(CC) $(CFLAGS) -I.. ../score_store.c score_store_test.c -o $@
+
 fileops_test: fileops_test.c ../fileops.c
 	$(CC) $(CFLAGS) -D_GNU_SOURCE -DLV_CONF_INCLUDE_SIMPLE -ffunction-sections -fdata-sections -I.. $< -Wl,--gc-sections -pthread -o $@
 
@@ -30,12 +39,18 @@ review: fileops_test apps_shortcut_test
 	./apps_shortcut_test
 
 .PHONY: run clean
-run: config_test playstate_test battcycle_test
+run: config_test playstate_test battcycle_test flappy_core_test invaders_core_test score_store_test
 	./config_test
 	@echo "--- playstate ---"
 	./playstate_test
 	@echo "--- battcycle ---"
 	./battcycle_test
+	@echo "--- flappy core ---"
+	./flappy_core_test
+	@echo "--- invaders core ---"
+	./invaders_core_test
+	@echo "--- score store ---"
+	./score_store_test
 
 clean:
-	rm -f config_test playstate_test battcycle_test fileops_test apps_shortcut_test
+	rm -f config_test playstate_test battcycle_test flappy_core_test invaders_core_test score_store_test fileops_test apps_shortcut_test

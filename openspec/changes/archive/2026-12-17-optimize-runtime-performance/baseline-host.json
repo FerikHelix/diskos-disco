@@ -1,0 +1,323 @@
+{
+  "environment": {
+    "host_only": true,
+    "platform": "Linux-7.3.7-1-default-x86_64-with-glibc2.44",
+    "machine": "x86_64",
+    "processor": "x86_64",
+    "cpu_count": 12,
+    "compiler": "cc (SUSE Linux) 16.2.1 20261106",
+    "python": "3.13.18",
+    "git_head": "e22579e8da8b579d18a75972fd3fa45d8f219f7c",
+    "git_dirty": true,
+    "host_render_sha256": "4b3f6938138e6ccb2fce026ff36d452caeabf78f6ee453607aff243b6f4c08b7",
+    "artdec_sha256": "04b86a6da08e1fe9e4ca27d5bcd288f3858ad265359fb8738c12ca7ed8612a6e"
+  },
+  "fixtures": {
+    "art_png_sha256": "b998f033fe494d4304682fcfef7c1848ec1db7538bb4ad00b820358858861d07",
+    "decode_png_sha256": "e84d9c1a0ccfc3417ea6f112d05720265f1881ab4406e416d5b02b3528b777fb",
+    "decode_png_size": 812642
+  },
+  "startup": {
+    "10": {
+      "wall_ms": 471.89,
+      "startup_theme_ms": 0.53,
+      "startup_screens_ms": 52.57,
+      "startup_screen_show_ms": 396.57,
+      "startup_first_frame_ms": 467.58
+    },
+    "11": {
+      "wall_ms": 433.45,
+      "startup_theme_ms": 0.51,
+      "startup_screens_ms": 28.7,
+      "startup_screen_show_ms": 354.67,
+      "startup_first_frame_ms": 429.76
+    },
+    "13": {
+      "wall_ms": 399.66,
+      "startup_theme_ms": 0.6,
+      "startup_screens_ms": 47.55,
+      "startup_screen_show_ms": 385.14,
+      "startup_first_frame_ms": 394.99
+    }
+  },
+  "screen_entry": {
+    "10": {
+      "library": {
+        "first_ms": 1.33,
+        "avg_ms": 1.03
+      },
+      "quick": {
+        "first_ms": 7.51,
+        "avg_ms": 7.02
+      },
+      "settings": {
+        "first_ms": 0.96,
+        "avg_ms": 0.8
+      }
+    },
+    "11": {
+      "library": {
+        "first_ms": 1.15,
+        "avg_ms": 1.09
+      },
+      "quick": {
+        "first_ms": 1.19,
+        "avg_ms": 1.16
+      },
+      "settings": {
+        "first_ms": 0.48,
+        "avg_ms": 0.41
+      }
+    },
+    "13": {
+      "library": {
+        "first_ms": 0.63,
+        "avg_ms": 0.62
+      },
+      "quick": {
+        "first_ms": 5.11,
+        "avg_ms": 5.15
+      },
+      "settings": {
+        "first_ms": 1.15,
+        "avg_ms": 1.15
+      }
+    }
+  },
+  "theme_rendering": {
+    "6/v0/preview-home": {
+      "full_ms_frame": 1.79,
+      "idle_ms_s": 0.0,
+      "artwork_apply_ms": 11
+    },
+    "6/v1/preview-home": {
+      "full_ms_frame": 1.75,
+      "idle_ms_s": 0.0,
+      "artwork_apply_ms": 10
+    },
+    "8/v0/preview-home": {
+      "full_ms_frame": 1.62,
+      "idle_ms_s": 0.0,
+      "artwork_apply_ms": 9
+    },
+    "8/v1/preview-home": {
+      "full_ms_frame": 1.71,
+      "idle_ms_s": 0.0,
+      "artwork_apply_ms": 10
+    },
+    "9/v0/preview-home": {
+      "full_ms_frame": 1.0,
+      "idle_ms_s": 1.0,
+      "artwork_apply_ms": 11
+    },
+    "9/v1/preview-home": {
+      "full_ms_frame": 0.99,
+      "idle_ms_s": 1.02,
+      "artwork_apply_ms": 11
+    },
+    "10/v0/preview-home": {
+      "full_ms_frame": 1.55,
+      "idle_ms_s": 0.0,
+      "artwork_apply_ms": 11
+    },
+    "10/v1/preview-home": {
+      "full_ms_frame": 1.54,
+      "idle_ms_s": 0.0,
+      "artwork_apply_ms": 10
+    },
+    "11/v0/preview-home": {
+      "full_ms_frame": 0.91,
+      "idle_ms_s": 0.15,
+      "artwork_apply_ms": 0
+    },
+    "11/v1/preview-home": {
+      "full_ms_frame": 0.87,
+      "idle_ms_s": 0.15,
+      "artwork_apply_ms": 0
+    },
+    "12/v0/preview-home": {
+      "full_ms_frame": 1.45,
+      "idle_ms_s": 1.47,
+      "artwork_apply_ms": 1
+    },
+    "12/v1/preview-home": {
+      "full_ms_frame": 1.57,
+      "idle_ms_s": 1.49,
+      "artwork_apply_ms": 1
+    },
+    "13/v0/preview-home": {
+      "full_ms_frame": 0.21,
+      "idle_ms_s": 0.0,
+      "artwork_apply_ms": 9
+    },
+    "13/v1/preview-home": {
+      "full_ms_frame": 0.21,
+      "idle_ms_s": 0.0,
+      "artwork_apply_ms": 10
+    },
+    "10/v0/preview-np": {
+      "full_ms_frame": 1.61,
+      "idle_ms_s": 0.0,
+      "artwork_apply_ms": 9
+    },
+    "10/v0/preview-quick": {
+      "full_ms_frame": 2.57,
+      "idle_ms_s": 9.15,
+      "artwork_apply_ms": 10
+    },
+    "10/v0/preview-settings": {
+      "full_ms_frame": 0.65,
+      "idle_ms_s": 0.0,
+      "artwork_apply_ms": 10
+    },
+    "10/v1/preview-np": {
+      "full_ms_frame": 1.66,
+      "idle_ms_s": 0.0,
+      "artwork_apply_ms": 10
+    },
+    "10/v1/preview-quick": {
+      "full_ms_frame": 2.56,
+      "idle_ms_s": 8.86,
+      "artwork_apply_ms": 10
+    },
+    "10/v1/preview-settings": {
+      "full_ms_frame": 0.65,
+      "idle_ms_s": 0.0,
+      "artwork_apply_ms": 11
+    },
+    "11/v0/preview-np": {
+      "full_ms_frame": 0.92,
+      "idle_ms_s": 0.15,
+      "artwork_apply_ms": 1
+    },
+    "11/v0/preview-quick": {
+      "full_ms_frame": 1.31,
+      "idle_ms_s": 3.22,
+      "artwork_apply_ms": 0
+    },
+    "11/v0/preview-settings": {
+      "full_ms_frame": 0.19,
+      "idle_ms_s": 0.18,
+      "artwork_apply_ms": 1
+    },
+    "11/v1/preview-np": {
+      "full_ms_frame": 0.91,
+      "idle_ms_s": 0.15,
+      "artwork_apply_ms": 0
+    },
+    "11/v1/preview-quick": {
+      "full_ms_frame": 1.2,
+      "idle_ms_s": 3.19,
+      "artwork_apply_ms": 1
+    },
+    "11/v1/preview-settings": {
+      "full_ms_frame": 0.17,
+      "idle_ms_s": 0.18,
+      "artwork_apply_ms": 1
+    },
+    "13/v0/preview-np": {
+      "full_ms_frame": 1.1,
+      "idle_ms_s": 0.0,
+      "artwork_apply_ms": 10
+    },
+    "13/v0/preview-quick": {
+      "full_ms_frame": 0.56,
+      "idle_ms_s": 0.54,
+      "artwork_apply_ms": 10
+    },
+    "13/v0/preview-settings": {
+      "full_ms_frame": 0.19,
+      "idle_ms_s": 0.0,
+      "artwork_apply_ms": 10
+    },
+    "13/v1/preview-np": {
+      "full_ms_frame": 1.12,
+      "idle_ms_s": 0.0,
+      "artwork_apply_ms": 10
+    },
+    "13/v1/preview-quick": {
+      "full_ms_frame": 0.56,
+      "idle_ms_s": 0.56,
+      "artwork_apply_ms": 10
+    },
+    "13/v1/preview-settings": {
+      "full_ms_frame": 0.21,
+      "idle_ms_s": 0.0,
+      "artwork_apply_ms": 10
+    }
+  },
+  "list_scroll": {
+    "disco": {
+      "row_ms_frame": {
+        "0": 0.255,
+        "1": 0.228,
+        "2": 0.239
+      }
+    },
+    "null": {
+      "row_ms_frame": {
+        "0": 0.292,
+        "1": 0.238,
+        "2": 0.27
+      },
+      "menu_style_events": 265,
+      "menu_color_writes": 4
+    },
+    "squash": {
+      "row_ms_frame": {
+        "0": 0.237,
+        "1": 0.191,
+        "2": 0.233
+      }
+    },
+    "zune": {
+      "row_ms_frame": {
+        "0": 0.334,
+        "1": 0.318
+      },
+      "settled": {
+        "0": {
+          "styles": 0,
+          "us": 1653
+        },
+        "1": {
+          "styles": 0,
+          "us": 888
+        }
+      }
+    }
+  },
+  "artwork": {
+    "decode": {
+      "art_ms": 31.4,
+      "poster_ms": 19.39,
+      "saver_ms": 19.47,
+      "roulette_ms": 16.63
+    },
+    "cache": {
+      "sharp_hit_us": 485,
+      "three_hit_us": 504
+    }
+  },
+  "library_db": {
+    "songs": 3000,
+    "load_us": 6701,
+    "artists": 300,
+    "artists_cold_us": 1065,
+    "artists_warm_us": 1,
+    "albums": 30,
+    "albums_cold_us": 479,
+    "albums_warm_us": 0,
+    "genres": 12,
+    "genres_cold_us": 360,
+    "genres_warm_us": 0,
+    "path_lookup_scan_us": 15,
+    "path_lookup_indexed_us": 15
+  },
+  "device": {
+    "status": "not-measured",
+    "reason": "no physical Disc, MIPS toolchain or qemu in this host environment",
+    "note": "device numbers must be recorded separately before declaring the change complete"
+  },
+  "generated_utc": "2026-12-17T07:18:54Z"
+}

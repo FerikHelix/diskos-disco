@@ -1,6 +1,6 @@
 #!/bin/sh
-# SPDX-License-Identifier: MIT
-# Copyright (c) 2026 diskOS contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 diskOS contributors
 # Reproducible build of the DRAM NAND tools (mask-ROM USB). Proves the recipe first: my_write5.c must rebuild
 # the shipped my_write5_dram.bin byte-for-byte, else nothing is written. Usage: sh build_nand.sh [outdir]
 # Needs mipsel-linux-gnu-gcc-12 / -ld / -objcopy (Debian: gcc-12-mipsel-linux-gnu binutils-mipsel-linux-gnu).

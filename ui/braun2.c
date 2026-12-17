@@ -31,7 +31,7 @@ void br2_emboss(lv_obj_t *o,int raised){
  * whenever a screen changes the text (album and folder names). */
 #define BR2_HDR_Y 46      /* the back key's and the title's shared centre line, inside the circle */
 #define BR2_HDR_X 150
-#define BR2_HDR_W 148     /* inside the circle at that height */
+#define BR2_HDR_W 130     /* inside the circle at that height */
 static void br2_header_fit(lv_obj_t *l){
     const lv_font_t *steps[3]={br_font(22,1),br_font(18,1),br_font(16,1)},*f=steps[2];
     const char *t=lv_label_get_text(l);

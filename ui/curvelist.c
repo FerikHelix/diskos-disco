@@ -351,7 +351,11 @@ static void curve(curvelist_t *c){
             intptr_t orig = (intptr_t)lv_obj_get_user_data(ch);
             if(!orig){ orig = ((intptr_t)lv_obj_get_x(ch) << 16) | (lv_obj_get_width(ch) & 0xFFFF); lv_obj_set_user_data(ch, (void *)orig); }
             int ox = (int)(orig >> 16), ow = (int)(orig & 0xFFFF);
-            if(ox < 130) continue;
+            if(ox < 130){
+                int nw = w - ox - 6; if(nw < 24) nw = 24; if(nw > ow) nw = ow;
+                if(lv_obj_get_width(ch) != nw) lv_obj_set_width(ch, nw);
+                continue;
+            }
             if(shift && lv_obj_get_style_text_align(ch, 0) == LV_TEXT_ALIGN_RIGHT && ow - d >= 40){   /* Disco: shrink it in place, */
                 lv_obj_set_x(ch, ox); lv_obj_set_width(ch, ow - d);                                     /* so it never runs into the title */
                 { int tx = label_text_x(ch, ox, ow - d); if(tx < right_x) right_x = tx; }

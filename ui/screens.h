@@ -87,7 +87,7 @@ void tagfix_current_album(void);      /* NP menu: the same for every track of it
 void tagfix_auto_tick(const track_state_t *st, int playing);   /* Auto-tag (Settings > Playback) */
 void ui_np_tags_changed(void);        /* tags were rewritten: lyrics views reload */
 #include <stdbool.h>
-enum { SCR_HOME, SCR_LIBRARY, SCR_NOWPLAYING, SCR_SETTINGS, SCR_SETTING_DETAIL, SCR_SEARCH, SCR_SAVER, SCR_QUICK, SCR_SONGINFO, SCR_NPMENU, SCR_TUNE, SCR_EQ, SCR_APPS, SCR_NPHUB, SCR_PLPICK, SCR_PLVIEW, SCR_WIFI, SCR_WIFI_INFO, SCR_BT, SCR_BT_INFO, SCR_WEATHER, SCR_LYRICS, SCR_COLORPICK, SCR_LASTFM, SCR_WORKMODE, SCR_DEBUG, SCR_FOLDER, SCR_BOOKS, SCR_CHAPTERS, SCR_SETLIST, SCR_QSCONFIG, SCR_ALBUMWALL, SCR_USAGE, SCR_QUEUE, SCR_SCCONFIG, SCR_MODEINFO, SCR_UPNEXT, SCR_DATETIME, SCR_EQ_EDITOR, SCR_MA, SCR_ROULETTE, SCR_APPLAND, SCR_STATS, SCR_APPSHELF, SCR_APPPICK, SCR_SPHERE, SCR_ROULETTE_SPIN, SCR_SHELF, SCR_RUNNER, SCR_COUNT };
+enum { SCR_HOME, SCR_LIBRARY, SCR_NOWPLAYING, SCR_SETTINGS, SCR_SETTING_DETAIL, SCR_SEARCH, SCR_SAVER, SCR_QUICK, SCR_SONGINFO, SCR_NPMENU, SCR_TUNE, SCR_EQ, SCR_APPS, SCR_NPHUB, SCR_PLPICK, SCR_PLVIEW, SCR_WIFI, SCR_WIFI_INFO, SCR_BT, SCR_BT_INFO, SCR_WEATHER, SCR_LYRICS, SCR_COLORPICK, SCR_LASTFM, SCR_WORKMODE, SCR_DEBUG, SCR_FOLDER, SCR_BOOKS, SCR_CHAPTERS, SCR_SETLIST, SCR_QSCONFIG, SCR_ALBUMWALL, SCR_USAGE, SCR_QUEUE, SCR_SCCONFIG, SCR_MODEINFO, SCR_UPNEXT, SCR_DATETIME, SCR_EQ_EDITOR, SCR_MA, SCR_ROULETTE, SCR_APPLAND, SCR_STATS, SCR_APPSHELF, SCR_APPPICK, SCR_SPHERE, SCR_ROULETTE_SPIN, SCR_SHELF, SCR_RUNNER, SCR_FLAPPY, SCR_INVADERS, SCR_COUNT };
 void screens_init(void);
 void screen_show(int which);
 void screen_back(void);
@@ -96,7 +96,10 @@ void zhome_focus_now_playing(void);   /* Zune Home always returns to the Now Pla
 int  screen_press_was_long(void);    /* in a click handler: the press was a long press */
 void screen_set_anim(int on);
 int  screen_get_anim(void);
-void screen_skip_anim_once(void);          /* the next screen change without the slide (the caller animates it) */
+void screen_skip_anim_once(void);
+int screen_transition_active(void);
+uint32_t screen_transition_generation(void);
+void screen_transition_stats(unsigned *started, unsigned *completed, unsigned *interrupted);          /* the next screen change without the slide (the caller animates it) */
 int  screen_current(void);
 int  screen_back_leads_nowhere(void);   /* Home with nothing to go back to: no back-swipe arrow */
 void ui_toast(const char *msg);
@@ -555,3 +558,35 @@ void roulette_spin_open(void);              /* a fresh sample, the wheel while c
 void runner_create(lv_obj_t *root);
 void runner_open(void);
 void runner_landing(void);
+void runner_display_wake(void);
+
+#define APP_BUILTIN_FLAPPY "builtin:flappy-bird"
+void flappy_create(lv_obj_t *root);
+void flappy_open(void);
+void flappy_landing(void);
+void flappy_display_wake(void);
+void flappy_test_begin(void);
+void flappy_test_step(int frames, int flap_every);
+void flappy_test_pause(void);
+void flappy_test_set_best(int best);
+void flappy_test_game_over(void);
+int  flappy_test_state(void);
+int  flappy_test_score(void);
+int  flappy_test_vy(void);
+int  flappy_test_y(void);
+
+#define APP_BUILTIN_INVADERS "builtin:space-invaders"
+void invaders_create(lv_obj_t *root);
+void invaders_open(void);
+void invaders_landing(void);
+void invaders_display_wake(void);
+void invaders_test_begin(void);
+void invaders_test_step(int frames);
+void invaders_test_pause(void);
+void invaders_test_game_over(void);
+void invaders_test_scene_play(void);
+void invaders_test_set_scores(int score, int best);
+int  invaders_test_state(void);
+int  invaders_test_score(void);
+int  invaders_test_cannon_x(void);
+int  invaders_test_bullets_active(void);

@@ -490,7 +490,7 @@ static void zm_tap(lv_event_t *e){
 }
 static void zmodes_create(lv_obj_t *root){
  lv_obj_remove_flag(root,LV_OBJ_FLAG_SCROLLABLE);zune_status(root,SCR_WORKMODE);
- lv_obj_t*title=lv_label_create(root);kit_keep(title);lv_label_set_text(title,"working modes");lv_obj_set_style_text_font(title,zune_font(&font_zune_light_32),0);lv_obj_set_style_text_color(title,TC(TEXT_PRIMARY),0);lv_obj_set_pos(title,44,49);lv_obj_set_size(title,272,57);lv_label_set_long_mode(title,LV_LABEL_LONG_DOT);
+ lv_obj_t*title=lv_label_create(root);kit_keep(title);lv_label_set_text(title,"working modes");lv_obj_set_style_text_font(title,zune_font(&font_zune_light_32),0);lv_obj_set_style_text_color(title,TC(TEXT_PRIMARY),0);lv_obj_set_pos(title,64,46);lv_obj_set_size(title,232,57);lv_label_set_long_mode(title,LV_LABEL_LONG_DOT);
  lv_obj_t*line=lv_obj_create(root);lv_obj_remove_style_all(line);kit_keep(line);lv_obj_set_pos(line,179,116);lv_obj_set_size(line,1,166);lv_obj_set_style_bg_opa(line,LV_OPA_COVER,0);lv_obj_set_style_bg_color(line,TC(CONTROL_TRACK),0);lv_obj_remove_flag(line,LV_OBJ_FLAG_CLICKABLE|LV_OBJ_FLAG_SCROLLABLE);
  for(int k=0;k<ZM_N;k++){int x=k%2?190:38,y=113+k/2*60;lv_obj_t*b=lv_obj_create(root);lv_obj_remove_style_all(b);kit_keep(b);lv_obj_set_pos(b,x,y);lv_obj_set_size(b,144,56);lv_obj_remove_flag(b,LV_OBJ_FLAG_SCROLLABLE);lv_obj_add_flag(b,LV_OBJ_FLAG_CLICKABLE);ui_on(b,zm_tap,LV_EVENT_CLICKED,(void*)(intptr_t)k,"modes.zune",UI_CORE);
  lv_obj_t*m=lv_obj_create(b);lv_obj_remove_style_all(m);kit_keep(m);lv_obj_set_pos(m,0,7);lv_obj_set_size(m,3,42);lv_obj_set_style_bg_opa(m,LV_OPA_COVER,0);lv_obj_remove_flag(m,LV_OBJ_FLAG_CLICKABLE|LV_OBJ_FLAG_SCROLLABLE);g_zm_mark[k]=m;

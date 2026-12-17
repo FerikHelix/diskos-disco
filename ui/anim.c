@@ -3,9 +3,152 @@
 /* Copyright (C) 2026 diskOS contributors */
 #include "anim.h"
 #include "theme.h"
+#include <stdlib.h>
 
 /* ---- concurrency cap (use LVGL's running count so delete can't leak it) -- */
 #define ANIM_MAX_ACTIVE 4
+
+uint32_t anim_speed_ms(int speed){
+    switch(speed){
+    case ANIM_SPEED_FAST: return ANIM_FAST;
+    case ANIM_SPEED_SLOW: return ANIM_SLOW;
+    default: return ANIM_BASE;
+    }
+}
+int anim_active_limit(void){ return th_simple() ? 8 : ANIM_MAX_ACTIVE; }
+void anim_ease_apply(lv_anim_t *a, int ease){
+    if(!a) return;
+    switch(ease){
+    case ANIM_EASE_EMPHASIS: lv_anim_set_path_cb(a, anim_path_spring_bouncy); break;
+    case ANIM_EASE_EXIT: lv_anim_set_path_cb(a, lv_anim_path_ease_in); break;
+    case ANIM_EASE_LINEAR: lv_anim_set_path_cb(a, lv_anim_path_linear); break;
+    case ANIM_EASE_STANDARD:
+    default:
+        lv_anim_set_path_cb(a, lv_anim_path_custom_bezier3);
+        LV_ANIM_SET_EASE_OUT_CUBIC(a);
+        break;
+    }
+}
+
+static unsigned g_anim_diag_starts, g_anim_diag_completions, g_anim_diag_cancels, g_anim_diag_fallbacks;
+anim_diag_t anim_diag(void){
+    anim_diag_t d = { g_anim_diag_starts, g_anim_diag_completions, g_anim_diag_cancels, g_anim_diag_fallbacks };
+    return d;
+}
+typedef struct {
+    anim_token_t *token;
+    uint32_t generation;
+    void (*done)(void *ctx);
+    void *ctx;
+} anim_token_run_t;
+
+static void token_completed(lv_anim_t *a){
+    anim_token_run_t *r = (anim_token_run_t *)a->user_data;
+    if(!r || !r->token) return;
+    if(r->token->generation != r->generation || !r->token->active) return;
+    r->token->active = 0;
+    g_anim_diag_completions++;
+    if(r->done) r->done(r->ctx);
+}
+static void token_deleted(lv_anim_t *a){
+    anim_token_run_t *r = (anim_token_run_t *)a->user_data;
+    if(r && r->token && r->token->active){
+        r->token->active = 0;
+        g_anim_diag_cancels++;
+    }
+    free(r);
+}
+void anim_token_init(anim_token_t *t, lv_obj_t *target, lv_anim_exec_xcb_t exec_cb){
+    if(!t) return;
+    t->target = target; t->exec_cb = exec_cb; t->generation = 0; t->active = 0;
+}
+void anim_token_cancel(anim_token_t *t){
+    if(!t) return;
+    if(t->active) g_anim_diag_cancels++;
+    t->generation++;
+    t->active = 0;
+    if(t->target && t->exec_cb) lv_anim_delete(t->target, t->exec_cb);
+}
+int anim_token_active(const anim_token_t *t){ return t && t->active; }
+uint32_t anim_token_generation(const anim_token_t *t){ return t ? t->generation : 0; }
+
+void anim_token_bind(anim_token_t *t, lv_obj_t *target, lv_anim_exec_xcb_t exec_cb){
+    if(!t) return;
+    if(t->target && t->exec_cb) lv_anim_delete(t->target, t->exec_cb);
+    t->generation++;
+    t->target = target; t->exec_cb = exec_cb; t->active = 0;
+}
+int anim_token_start_delayed(anim_token_t *t, int from, int to, uint32_t ms, int ease, uint32_t delay,
+                             void (*done)(void *ctx), void *ctx){
+    if(!t || !t->target || !t->exec_cb) return 0;
+    /* replace our own running animation first; the deleted callback frees its context */
+    if(t->exec_cb) lv_anim_delete(t->target, t->exec_cb);
+    uint32_t gen = ++t->generation;
+    t->active = 0;
+    if(lv_anim_count_running() >= anim_active_limit()){
+        g_anim_diag_fallbacks++;
+        t->exec_cb(t->target, to);
+        if(done) done(ctx);
+        return 0;
+    }
+    anim_token_run_t *r = (anim_token_run_t *)calloc(1, sizeof *r);
+    if(!r){
+        t->exec_cb(t->target, to);
+        if(done) done(ctx);
+        return 0;
+    }
+    r->token = t; r->generation = gen; r->done = done; r->ctx = ctx;
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, t->target);
+    lv_anim_set_values(&a, from, to);
+    lv_anim_set_duration(&a, ms ? ms : 1);
+    if(delay) lv_anim_set_delay(&a, delay);
+    lv_anim_set_exec_cb(&a, t->exec_cb);
+    if(ease == ANIM_EASE_EXIT) lv_anim_set_path_cb(&a, lv_anim_path_ease_in);
+    else anim_ease_apply(&a, ease);
+    lv_anim_set_user_data(&a, r);
+    lv_anim_set_completed_cb(&a, token_completed);
+    lv_anim_set_deleted_cb(&a, token_deleted);
+    t->active = 1;
+    g_anim_diag_starts++;
+    lv_anim_start(&a);
+    return 1;
+}
+int anim_token_start(anim_token_t *t, int from, int to, uint32_t ms, int ease,
+                     void (*done)(void *ctx), void *ctx){
+    return anim_token_start_delayed(t, from, to, ms, ease, 0, done, ctx);
+}
+static void token_exec_x(void *o, int32_t v){ lv_obj_set_x((lv_obj_t *)o, (int)v); }
+static void token_exec_y(void *o, int32_t v){ lv_obj_set_y((lv_obj_t *)o, (int)v); }
+static void token_exec_opa(void *o, int32_t v){ lv_obj_set_style_opa((lv_obj_t *)o, (lv_opa_t)v, 0); }
+static void token_exec_zoom(void *o, int32_t v){
+    lv_obj_set_style_transform_scale_x((lv_obj_t *)o, (int)v, 0);
+    lv_obj_set_style_transform_scale_y((lv_obj_t *)o, (int)v, 0);
+}
+static void token_prepare(anim_token_t *t, lv_obj_t *o, lv_anim_exec_xcb_t cb){
+    anim_token_bind(t, o, cb);
+}
+int anim_token_slide_x(anim_token_t *t, lv_obj_t *o, int from, int to, uint32_t ms, int ease,
+                       void (*done)(void *ctx), void *ctx){
+    token_prepare(t, o, token_exec_x);
+    return anim_token_start(t, from, to, ms, ease, done, ctx);
+}
+int anim_token_slide_y(anim_token_t *t, lv_obj_t *o, int from, int to, uint32_t ms, int ease,
+                       void (*done)(void *ctx), void *ctx){
+    token_prepare(t, o, token_exec_y);
+    return anim_token_start(t, from, to, ms, ease, done, ctx);
+}
+int anim_token_fade(anim_token_t *t, lv_obj_t *o, lv_opa_t from, lv_opa_t to, uint32_t ms, int ease,
+                    void (*done)(void *ctx), void *ctx){
+    token_prepare(t, o, token_exec_opa);
+    return anim_token_start(t, (int)from, (int)to, ms, ease, done, ctx);
+}
+int anim_token_zoom(anim_token_t *t, lv_obj_t *o, int in, uint32_t ms, int ease,
+                    void (*done)(void *ctx), void *ctx){
+    token_prepare(t, o, token_exec_zoom);
+    return anim_token_start(t, in ? 246 : 256, in ? 256 : 246, ms, ease, done, ctx);
+}
 static void on_done(lv_anim_t *a){
     if(a->user_data){ ((lv_anim_completed_cb_t)a->user_data)(a); }
 }

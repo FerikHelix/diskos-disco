@@ -474,21 +474,25 @@ static void lv_arc_event(const lv_obj_class_t * class_p, lv_event_t * e)
 
         /*Enter dragging mode if pressed out of the knob*/
         if(arc->dragging == false) {
-            int32_t indic_width = lv_obj_get_style_arc_width(obj, LV_PART_INDICATOR);
-            r -= indic_width;
-            /*Add some more sensitive area if there is no advanced hit testing.
-             * (Advanced hit testing is more precise)*/
             if(lv_obj_has_flag(obj, LV_OBJ_FLAG_ADV_HITTEST)) {
-                r -= indic_width;
+                /*Advanced hit testing already accepted this press on the arc band;
+                 * a narrower radial threshold here would create dead zones inside
+                 * an arc enlarged with ext_click_area. */
+                arc->dragging = true;
+                arc->last_tick = lv_tick_get();
             }
             else {
+                int32_t indic_width = lv_obj_get_style_arc_width(obj, LV_PART_INDICATOR);
+                r -= indic_width;
+                /*Add some more sensitive area if there is no advanced hit testing.
+                 * (Advanced hit testing is more precise)*/
                 r -= LV_MAX(r / 4, indic_width);
-            }
-            if(r < 1) r = 1;
+                if(r < 1) r = 1;
 
-            if(p.x * p.x + p.y * p.y > r * r) {
-                arc->dragging = true;
-                arc->last_tick = lv_tick_get(); /*Capture timestamp at dragging start*/
+                if(p.x * p.x + p.y * p.y > r * r) {
+                    arc->dragging = true;
+                    arc->last_tick = lv_tick_get(); /*Capture timestamp at dragging start*/
+                }
             }
         }
 

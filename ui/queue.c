@@ -553,7 +553,8 @@ static lv_obj_t *qrow(const char *t, const char *a, int now, int idx){
     lv_obj_set_pos(tl, x, 10); lv_obj_set_size(tl, QW - x - (now ? 22 : 64), 28);
     lv_obj_set_style_text_font(tl, ui_font_user(20), 0); lv_obj_set_style_text_color(tl, now ? ui_current_accent() : TC(TEXT_PRIMARY), 0);
     lv_obj_t *al = lv_label_create(r); lv_label_set_text(al, a); lv_label_set_long_mode(al,LV_LABEL_LONG_SCROLL_CIRCULAR);if(now||library_lift())ui_reveal_title(al);
-    lv_obj_set_pos(al, x, 39); lv_obj_set_size(al, QW - x - (now ? 22 : 64), 22);
+    int alh = lv_font_get_line_height(ui_font_user(16)); if(alh < 22) alh = 22;
+    lv_obj_set_pos(al, x, 39); lv_obj_set_size(al, QW - x - (now ? 22 : 64), alh);
     lv_obj_set_style_text_font(al, ui_font_user(16), 0); lv_obj_set_style_text_color(al, TC(TEXT_SECONDARY), 0);
     if(!now){                                                 /* the drag handle */
         lv_obj_t *h = lv_obj_create(r); lv_obj_remove_style_all(h);

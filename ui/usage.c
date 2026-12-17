@@ -1,4 +1,5 @@
 #include "simple_theme.h"
+#include "power_sched.h"
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright (C) 2026 diskOS contributors */
 /* Battery & usage: an open charge gauge around the navigation side.
@@ -388,7 +389,8 @@ static void cap_hold_cb(lv_event_t *e){
     ui_toast("Battery totals restarted");
     draw();
 }
-static void us_tick_cb(lv_timer_t *t){ (void)t; if(screen_current() == SCR_USAGE) draw(); }
+static int usage_want(void *ctx){(void)ctx;return screen_current()==SCR_USAGE;}
+static void us_tick_cb(lv_timer_t *t){ (void)t; if(screen_current() == SCR_USAGE && !ui_display_is_off()) draw(); }
 LV_FONT_DECLARE(font_zune_regular_17) LV_FONT_DECLARE(font_zune_regular_16) LV_FONT_DECLARE(font_zune_light_96) LV_FONT_DECLARE(font_zune_regular_14) LV_FONT_DECLARE(font_zune_regular_12)
 LV_FONT_DECLARE(font_zune_regular_13) LV_FONT_DECLARE(font_zune_semibold_11)
 static lv_obj_t *g_zu_cap, *g_zu_l1, *g_zu_l2, *g_zu_l3, *g_zu_lim, *g_zu_tick, *g_zu_tlab;
@@ -489,7 +491,7 @@ static void zusage_create(lv_obj_t *root){
     g_zu_lim = zu_lab(root, &font_zune_regular_16, TC(TEXT_MUTED), 276); lv_label_set_text(g_zu_lim, "charge limit 80%");
     /* keep the stock statics non-NULL so shared code paths stay safe */
     g_sub = g_sub2 = g_zu_l1; g_cap = g_zu_l2; g_play_v = g_scr_v = g_zu_l3;
-    if(!g_tmr) g_tmr = lv_timer_create(us_tick_cb, 30000, NULL);
+    if(!g_tmr){ g_tmr = lv_timer_create(us_tick_cb, 30000, NULL); ui_power_watch(g_tmr, usage_want, NULL); }
     draw();
 }
 static void zu_cap_hold_cb(lv_event_t *e){ cap_hold_cb(e); }
@@ -551,7 +553,7 @@ void usage_create(lv_obj_t *root){
     lv_obj_set_style_border_width(g_tip,3,0);lv_obj_set_style_border_color(g_tip,TC(CANVAS),0);
     lv_obj_set_style_shadow_width(g_tip,16,0);lv_obj_set_style_shadow_opa(g_tip,LV_OPA_70,0);
     lv_obj_clear_flag(g_tip,LV_OBJ_FLAG_CLICKABLE|LV_OBJ_FLAG_SCROLLABLE);
-    if(!g_tmr)g_tmr=lv_timer_create(us_tick_cb,30000,NULL);
+    if(!g_tmr){g_tmr=lv_timer_create(us_tick_cb,30000,NULL);ui_power_watch(g_tmr,usage_want,NULL);}
     draw();
 }
 void usage_refresh(void){ draw(); }

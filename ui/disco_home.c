@@ -1,6 +1,8 @@
 #include "scrub_math.h"
+#include "touch.h"
 #include "simple_theme.h"
 #include "onboarding.h"
+#include "power_sched.h"
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Music / Home in the Disco theme (fork): the playing album's cover, sharp, across the whole screen; the clock with a
  * small weather icon and the temperature under it in a glass pill at the top (Settings > Display > Show Clock); the
@@ -9,6 +11,7 @@
  * Nothing moves while idle: the progress arc is updated once a second, only while Music is on screen. home.c forwards
  * its setters here when th_disco_family(). */
 #include "screens.h"
+#include "anim.h"
 #include "theme.h"
 #include "theme_kit.h"
 #include "config.h"
@@ -121,21 +124,21 @@ static int g_scrub;                                                     /* the l
 static lv_timer_t *g_ctl_tmr;
 static int g_ctl_shown = 1, g_gz_px, g_gz_py; static uint32_t g_gz_t0, g_gz_last;
 static int ctl_mode(void){ if(th_simple())return 2; return simple_cfg_get_int("disco_controls", 0); }
-static void ctl_fade_done(lv_anim_t *a){ lv_obj_t *o = a->var; if(!g_ctl_shown) lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN); }
+static void ctl_fade_done(void *ctx){ lv_obj_t *o = ctx; if(!g_ctl_shown) lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN); }
 static void ctl_opa_cb(void *o, int32_t v){ lv_obj_set_style_opa(o, (lv_opa_t)v, 0); }
-static void ctl_fade(lv_obj_t *o, int in){
+static anim_token_t g_ctl_tok[4], g_gz_fx_tok;
+static void ctl_fade_tok(anim_token_t *tok, lv_obj_t *o, int in){
     if(!o) return;
-    lv_anim_delete(o, ctl_opa_cb);
+    anim_token_bind(tok, o, ctl_opa_cb);
     if(in) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
-    lv_anim_t a; lv_anim_init(&a); lv_anim_set_var(&a, o); lv_anim_set_exec_cb(&a, ctl_opa_cb);
-    lv_anim_set_values(&a, lv_obj_get_style_opa(o, 0), in ? 255 : 0); lv_anim_set_duration(&a, in ? 180 : 400);
-    lv_anim_set_completed_cb(&a, ctl_fade_done); lv_anim_start(&a);
+    anim_token_start(tok, lv_obj_get_style_opa(o, 0), in ? 255 : 0, in ? ANIM_FAST : 400,
+                     in ? ANIM_EASE_STANDARD : ANIM_EASE_EXIT, ctl_fade_done, o);
 }
 static void ctl_show(int on){
     if(on == g_ctl_shown) return;
     g_ctl_shown = on;
-    for(int k = 0; k < 3; k++) ctl_fade(g_btn[k], on);
-    ctl_fade(g_mode, on);
+    for(int k = 0; k < 3; k++) ctl_fade_tok(&g_ctl_tok[k], g_btn[k], on);
+    ctl_fade_tok(&g_ctl_tok[3], g_mode, on);
 }
 static void ctl_tick(lv_timer_t *t){
     (void)t;
@@ -148,12 +151,11 @@ static void gz_flash(const char *glyph){
     if(th_simple()){simple_playback_feedback(glyph);return;}
     if(!g_gz_fx) return;
     lv_label_set_text(g_gz_fx, glyph); lv_obj_remove_flag(g_gz_fx, LV_OBJ_FLAG_HIDDEN);
-    lv_anim_delete(g_gz_fx, ctl_opa_cb);
-    lv_anim_t a; lv_anim_init(&a); lv_anim_set_var(&a, g_gz_fx); lv_anim_set_exec_cb(&a, ctl_opa_cb);
-    lv_anim_set_values(&a, 255, 0); lv_anim_set_delay(&a, 250); lv_anim_set_duration(&a, 450); lv_anim_start(&a);
+    anim_token_bind(&g_gz_fx_tok, g_gz_fx, ctl_opa_cb);
+    anim_token_start_delayed(&g_gz_fx_tok, 255, 0, 450, ANIM_EASE_STANDARD, 250, NULL, NULL);
 }
 static int gz_arc_point(int x, int y){                                 /* on the Arc progress ring: the arc's, not ours */
-    if(th_simple()&&simple_cfg_get_int("disco_prog_shape",0)!=1&&simple_cfg_get_int("disco_progress",0)!=2&&y>=SIMPLE_SEEK_Y-16)return 1;
+    if(th_simple()&&simple_cfg_get_int("disco_prog_shape",0)!=1&&simple_cfg_get_int("disco_progress",0)!=2&&y>=SIMPLE_SEEK_Y-20)return 1;
     int dx = x - 180, dy = y - 180;
     return simple_cfg_get_int("disco_prog_shape", 0) == 1 && simple_cfg_get_int("disco_progress", 0) != 2 && dx * dx + dy * dy >= 144 * 144;
 }
@@ -226,8 +228,9 @@ static void gz_create(lv_obj_t *root){
 void dhome_controls_apply(void){
     if(!g_btn[0]) return;
     int m = ctl_mode();
-    for(int k = 0; k < 3; k++){ lv_anim_delete(g_btn[k], ctl_opa_cb); lv_obj_set_style_opa(g_btn[k], 255, 0); }
-    lv_anim_delete(g_mode, ctl_opa_cb); lv_obj_set_style_opa(g_mode, 255, 0);
+    for(int k = 0; k < 3; k++){ anim_token_cancel(&g_ctl_tok[k]); lv_obj_set_style_opa(g_btn[k], 255, 0); }
+    anim_token_cancel(&g_ctl_tok[3]); lv_obj_set_style_opa(g_mode, 255, 0);
+    anim_token_cancel(&g_gz_fx_tok);
     g_ctl_shown = 1;
     for(int k = 0; k < 3; k++){ if(m == 2 || g_idle) lv_obj_add_flag(g_btn[k], LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(g_btn[k], LV_OBJ_FLAG_HIDDEN); }   /* idle: the pills stand there */
     if(m == 2 || g_idle) lv_obj_add_flag(g_mode, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(g_mode, LV_OBJ_FLAG_HIDDEN);
@@ -319,6 +322,7 @@ void dhome_times_apply(void){
         else { lv_obj_align(o[k], LV_ALIGN_TOP_LEFT, UL_X + d, UL_Y + 9 + d); lv_obj_align(o[2 + k], LV_ALIGN_TOP_RIGHT, -(360 - UL_X - UL_W) + d, UL_Y + 9 + d); }
     }
 }
+static int dhome_want(void *ctx){ (void)ctx; return screen_current() == SCR_HOME; }
 static void prog_tick(lv_timer_t *t){
     (void)t;
     if(ui_display_is_off() || !g_ul_fill || g_scrub || screen_current() != SCR_HOME) return;
@@ -375,7 +379,7 @@ static void underline_create(lv_obj_t *root){
     lv_obj_set_style_outline_color(g_ul_knob, TC(TEXT_PRIMARY), 0);                                     /* not a blurred shadow redrawn every second */
     lv_obj_clear_flag(g_ul_knob, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_t *hit = g_ul_hit = lv_obj_create(root); lv_obj_remove_style_all(hit);    /* a comfortable touch band over the line */
-    lv_obj_set_pos(hit, UL_X - 12, UL_Y - 16); lv_obj_set_size(hit, UL_W + 24, 36);
+    lv_obj_set_pos(hit, UL_X - 12, UL_Y - 20); lv_obj_set_size(hit, UL_W + 24, 44);
     lv_obj_add_flag(hit, LV_OBJ_FLAG_CLICKABLE); lv_obj_clear_flag(hit, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_GESTURE_BUBBLE);
     lv_obj_add_event_cb(hit, ul_cb, LV_EVENT_ALL, NULL);
     ul_set(0);
@@ -457,7 +461,8 @@ static void disco_progress_arc_create(lv_obj_t *root){
     lv_obj_remove_style(g_pa_hit, NULL, LV_PART_KNOB);
     lv_obj_set_size(g_pa_hit, 360, 360); lv_obj_center(g_pa_hit);
     lv_arc_set_rotation(g_pa_hit, 0); lv_arc_set_bg_angles(g_pa_hit, PA_A0, PA_WRAP(PA_A0 + PA_SPAN));
-    lv_obj_set_style_arc_width(g_pa_hit, 36, LV_PART_MAIN); lv_obj_set_style_arc_opa(g_pa_hit, 0, LV_PART_MAIN);
+    lv_obj_set_style_arc_width(g_pa_hit, 44, LV_PART_MAIN); lv_obj_set_style_arc_opa(g_pa_hit, 0, LV_PART_MAIN);
+    ui_touch_min_arc(g_pa_hit, UI_TOUCH_MIN);
     lv_obj_set_style_arc_opa(g_pa_hit, 0, LV_PART_INDICATOR);
     lv_obj_add_flag(g_pa_hit, LV_OBJ_FLAG_ADV_HITTEST);
     lv_obj_clear_flag(g_pa_hit, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_GESTURE_BUBBLE);
@@ -497,13 +502,12 @@ int dhome_owns_point(int x, int y){
     if(g_ul_fill && th_disco_family() && screen_current() == SCR_HOME && gz_owns(x, y)) return 1;
     if(!g_ul_fill || !th_disco_family() || screen_current() != SCR_HOME || simple_cfg_get_int("disco_progress", 0) == 2) return 0;
     if(pa_on()){
-        int dx = x - 180, dy = y - 180, r2 = dx * dx + dy * dy;
-        if(y < 40 || r2 < 144 * 144) return 0;
-        float a = atan2f((float)dy, (float)dx) * 57.29578f;
+        if(y < 40 || !ui_touch_arc_band_hit(x, y, 180, 180, 180, UI_TOUCH_MIN)) return 0;
+        float a = atan2f((float)(y - 180), (float)(x - 180)) * 57.29578f;
         int rel = (int)lroundf(a) - PA_A0; while(rel < 0) rel += 360;
         return rel <= PA_SPAN;
     }
-    return x >= UL_X - 12 && x < UL_X + UL_W + 12 && y >= UL_Y - 16 && y < UL_Y + 20;
+    return ui_touch_box_hit(x, y, UL_X - 12, UL_Y - 20, UL_W + 24, UI_TOUCH_MIN);
 }
 
 /* ---- the track overlay (title tap) ----------------------------------------------------------------
@@ -875,6 +879,7 @@ void dhome_create(lv_obj_t *root){
     zoom_create(root);                                                 /* hold the line: the large time */
     dhome_controls_apply();                                            /* Buttons / Auto-hide / Gestures */
     g_tick = lv_timer_create(prog_tick, 1000, NULL);
+    ui_power_watch(g_tick, dhome_want, NULL);
     { lv_timer_t *it = lv_timer_create(idle_timer_cb, 10200, NULL); if(it) lv_timer_set_repeat_count(it, 1); }   /* idle 10 s after start */
     dhome_art_changed();
     if(th_simple())simple_music_layout();
@@ -1036,20 +1041,18 @@ static void imm_parts_set(int v){                                      /* v: 0 i
     }
 }
 static void imm_parts_exec(void *x, int32_t v){ (void)x; imm_parts_set(v); }
-static void imm_leave_done(lv_anim_t *a){ (void)a; void (*d)(void) = g_imm_done; g_imm_done = NULL; if(d) d(); }
-static void imm_back_done(lv_anim_t *a){ (void)a; imm_parts_set(0); }
+static void imm_leave_done(void *ctx){ (void)ctx; void (*d)(void) = g_imm_done; g_imm_done = NULL; if(d) d(); }
+static void imm_back_done(void *ctx){ (void)ctx; imm_parts_set(0); }
 static int g_imm_tag;
+static anim_token_t g_imm_tok;
 void dhome_imm_leave(void (*done)(void)){
-    g_imm_done = done; lv_anim_delete(&g_imm_tag, NULL);
-    lv_anim_t a; lv_anim_init(&a); lv_anim_set_var(&a, &g_imm_tag); lv_anim_set_exec_cb(&a, imm_parts_exec);
-    lv_anim_set_values(&a, 0, 1000); lv_anim_set_duration(&a, 200); lv_anim_set_path_cb(&a, lv_anim_path_ease_in);
-    lv_anim_set_completed_cb(&a, imm_leave_done); lv_anim_start(&a);
+    g_imm_done = done;
+    anim_token_bind(&g_imm_tok, (lv_obj_t *)&g_imm_tag, imm_parts_exec);
+    anim_token_start(&g_imm_tok, 0, 1000, 200, ANIM_EASE_EXIT, imm_leave_done, NULL);
 }
 void dhome_imm_return(void){
-    lv_anim_delete(&g_imm_tag, NULL);
-    lv_anim_t a; lv_anim_init(&a); lv_anim_set_var(&a, &g_imm_tag); lv_anim_set_exec_cb(&a, imm_parts_exec);
-    lv_anim_set_values(&a, 1000, 0); lv_anim_set_duration(&a, 260); lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
-    lv_anim_set_completed_cb(&a, imm_back_done); lv_anim_start(&a);
+    anim_token_bind(&g_imm_tok, (lv_obj_t *)&g_imm_tag, imm_parts_exec);
+    anim_token_start(&g_imm_tok, 1000, 0, ANIM_BASE, ANIM_EASE_STANDARD, imm_back_done, NULL);
 }
 void dhome_test_imm_parts(int v){ imm_parts_set(v); }                  /* host renders */
 

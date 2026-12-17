@@ -32,8 +32,13 @@ __pycache__/
 # --- prebuilt native binaries (Release artifacts / rebuilt by build/ scripts) ---
 # source is in src/usbboot/ ; static builds via build/build-*-static.sh
 vendor/*/usbboot
+vendor/*/usbboot.exe
 vendor/*/mksquashfs
+vendor/*/mksquashfs.exe
 vendor/*/unsquashfs
+vendor/*/unsquashfs.exe
+vendor/windows-x86_64/bind_winusb.exe
+vendor/windows-x86_64/msys-2.0.dll
 vendor/*/*.bak
 vendor/*/lib/
 flash/usbboot
@@ -95,3 +100,26 @@ shelf.conf
 # build outputs of the Linux packages and the aptX BlueALSA (rebuilt by their build.sh; never committed)
 build/linux-packages/out/
 build/bluealsa-aptx/out/
+
+# Native Windows build outputs and fetched corresponding-source assets (never commit binaries/source bundles)
+vendor/windows-x86_64/MANIFEST.txt
+build/dist/windows/
+corresponding-source/windows/
+build/windows-qualification/
+
+# --- AI agent instructions and local tooling (keep out of the public repo) ---
+.agents/
+agents/
+AGENTS.md
+handoff.md
+.opencode/
+.claude/
+.cursor/
+.cursorrules
+.clinerules
+CLAUDE.md
+.codex/
+# generated test binaries and local test builds
+/ui/tests/*_test
+/test-builds/
+/diskOS Keys/

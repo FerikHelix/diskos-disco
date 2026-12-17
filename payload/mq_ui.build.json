@@ -1,21 +1,21 @@
 {
-  "version": "3.7.3",
-  "revision": "Japanese JIS X 0208 and kana plus half-width katakana and full modern Hangul fallback glyphs for user text in every theme, including Null and Graphite; CJK coverage regression test.",
-  "baseline": "v3.7.2",
-  "ui_source_sha256": "fda1de68179905df0ac4a5195dc302443baccfba6039a0a2a9f8456b863c315d",
+  "version": "3.8.0",
+  "revision": "Built-in Flappy Bird and Space Invaders, round-screen layout audit and fixes, 44 px touch targets and drag handling, generation-safe motion tokens/transitions, runtime performance improvements (radio cache, Quick Settings reuse, combined art-sharp decode), visibility-gated background timers, native Windows installer and verified automatic FiiO firmware download work.",
+  "baseline": "v3.7.3",
+  "ui_source_sha256": "106c329568b61bf7c3fd5929bd5bfdffb6103186b997b8a652940fe0c432507c",
   "ui_source_hash_recipe": "sorted tracked ui paths: path + NUL + file bytes + NUL",
   "compiler": "musl-cross-make GCC 11.2.0, musl 1.2.6, binutils 2.44 (the versions pinned in ui/toolchain/mcm-config.mak); mipsel-linux-musl, -ffp-contract=off",
   "abi": "static little-endian MIPS32r2, o32, FP64, NaN2008",
-  "status": "Fresh static MIPS build from the working tree on d05b257 with the 3.7.3 version bump. Host: font_coverage_test.py (real LVGL glyph lookup/raster plus table and negative checks) and review_ui_test.py cjk-font presets 11/15 passed; confirmed working on a real Disc.",
+  "status": "Fresh static MIPS build from the working tree on e22579e with the 3.8.0 version bump (DISCO_VERSION 3.8.0, empty test label). Host checks and device build ABI/static validation passed; known pre-existing host baseline mismatches are recorded in the archived OpenSpec change notes. Runtime-performance candidate accepted on a real Disc; battery drain measurement and final wide device reviews for games/touch/motion/layout plus native Windows/automatic-firmware device validation remain pending. MSA evaluated and left disabled.",
   "binary": {
-    "sha256": "75e34f33c58d1474c2496175e291ae767e4a97ecd813b8c816ab7db7fd7050c1",
-    "md5": "9aa6e3046f1d8dc812cb2a93527e6bca",
-    "bytes": 10247204
+    "sha256": "3405aaa2d4cb8caf28f7b23a792b057c8005230ff5d8cd925c7fe028ff9ef54f",
+    "md5": "727cbf2f38ea8e263b3948cde25159f1",
+    "bytes": 10275352
   },
   "artwork_helper": {
-    "bytes": 119424,
-    "sha256": "e45d44851deefb4fa7dbbd3e3d01bfe701c66fad0c253cc796fe9a1fa02419da",
-    "note": "Roulette uses the capped built-in decoder; the raw mq_ui works with the previously flashed read-only helper."
+    "bytes": 123888,
+    "sha256": "0be22097fd0500cdb76db0abb773f604f030d2e18ce447e63a2cf03090712844",
+    "note": "Built from the same tree; Roulette uses the capped built-in decoder and the raw mq_ui works with the previously flashed read-only helper."
   },
   "libsmb2": {
     "tag": "libsmb2-6.3",
@@ -26,10 +26,10 @@
     "bluealsa": "BlueALSA 4.0.0 (MIT) with build/bluealsa-aptx/patches/0001-0003, embedded in mq_ui",
     "libfreeaptx": "0.1.1 (LGPL-2.1-or-later), embedded as a separate shared library; source in ui/vendor/aptx"
   },
-  "baseline_commit": "e40a762cff103ef6fb9e00eb26418dfa9704c949",
-  "source_identity": "Built from the working tree on d05b257401e0f7765a468bedf3d6144f0b132488 plus the 3.7.3 version bump (DISCO_VERSION 3.7.3, empty test label). ui_source_sha256 identifies the exact tracked UI snapshot.",
-  "release_tag": "v3.7.3",
-  "source_base_commit": "d05b257401e0f7765a468bedf3d6144f0b132488",
+  "baseline_commit": "e22579e8da8b579d18a75972fd3fa45d8f219f7c",
+  "source_identity": "Built from the working tree on e22579e8da8b579d18a75972fd3fa45d8f219f7c with the 3.8.0 version bump (DISCO_VERSION 3.8.0, empty test label). ui_source_sha256 identifies the exact tracked UI snapshot.",
+  "release_tag": "v3.8.0",
+  "source_base_commit": "e22579e8da8b579d18a75972fd3fa45d8f219f7c",
   "crypto": "Monocypher 4.0.2 (BSD-2-Clause or CC0-1.0), unmodified, in ui/vendor/monocypher",
   "flac": "dr_flac 0.13.4 (Unlicense or MIT-0), unmodified, in ui/vendor/dr_flac"
 }

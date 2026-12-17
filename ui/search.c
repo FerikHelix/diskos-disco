@@ -411,18 +411,18 @@ void search_create(lv_obj_t *root){
     lv_label_set_text(mg, TH_IC_SEARCH);
     lv_obj_set_style_text_font(mg, &font_theme_20, 0);
     lv_obj_set_style_text_color(mg, TC(TEXT_SECONDARY), 0);
-    lv_obj_align(mg, LV_ALIGN_LEFT_MID, 14, 0);
+    lv_obj_align(mg, LV_ALIGN_LEFT_MID, 32, 0);
     g_query_lbl = lv_label_create(g_field);
     lv_label_set_long_mode(g_query_lbl, LV_LABEL_LONG_CLIP);
-    lv_obj_set_style_max_width(g_query_lbl, 190, 0);
+    lv_obj_set_style_max_width(g_query_lbl, 180, 0);
     lv_obj_set_style_text_font(g_query_lbl, ui_font_cjk(18), 0);
-    lv_obj_align(g_query_lbl, LV_ALIGN_LEFT_MID, 47, 0);   /* clear of the caret when empty */
+    lv_obj_align(g_query_lbl, LV_ALIGN_LEFT_MID, 60, 0);   /* clear of the caret when empty */
     g_caret = lv_obj_create(g_field);
     lv_obj_remove_style_all(g_caret);
     lv_obj_set_size(g_caret, 2, 20);
     lv_obj_set_style_bg_color(g_caret, TC(ACCENT_PRIMARY), 0);
     lv_obj_set_style_bg_opa(g_caret, LV_OPA_COVER, 0);
-    lv_obj_align(g_caret, LV_ALIGN_LEFT_MID, 42, 0);
+    lv_obj_align(g_caret, LV_ALIGN_LEFT_MID, 55, 0);
     /* Search: the only thing that runs a search */
     g_go = lv_button_create(root);
     key_style(g_go, TH_R_PILL);

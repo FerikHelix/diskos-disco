@@ -7,8 +7,20 @@ Everything the installer and the on-device UI (`mq_ui`) send over the network. B
 
 - `./install.sh` runs `pip` to upgrade itself and install `pyusb` and `pycryptodome` from **PyPI** into `.venv`.
   That's the only network traffic in setup; use a mirror or preinstall offline if you prefer.
-- The installer itself makes no network requests: image build, firmware extraction, backup and flashing are local.
-  No telemetry.
+- On Linux/macOS, image build, firmware extraction, firmware acquisition when auto-download is used, backup and
+  flashing are local; there is no telemetry and no auto-update check. When no local `--firmware` is supplied (or in
+  the GUI's default download), the installer sends an HTTPS `GET` to FiiO's official firmware host
+  (`fiio-firmware.fiio.net` or `fiio-firmware.oss-us-west-1.aliyuncs.com`) for the exact pinned firmware ZIP named
+  in the selected catalogue entry (`SNOWSKY_DISC_update_*_v<version>.zip`). Only those hosts over HTTPS/443 are
+  allowed, redirects are refused unless they stay on that allowlist (at most five), and the download is checked
+  against its exact size and SHA-256 before use. The request sends `User-Agent: diskos-installer`,
+  `Accept-Encoding: identity` and the standard HTTP headers; no identifiers or telemetry are added. `HTTPS_PROXY`,
+  `NO_PROXY` and (optionally) `SSL_CERT_FILE` are honoured; a configured proxy sees the request. Verified firmware
+  is cached locally in the installer's state folder and removed by `remove` / **Delete this installer's saved
+  files**.
+- The Windows native app uses the same pinned download from FiiO and makes no other network requests: no
+  auto-update, no telemetry, and no runtime downloads. Its keys and updates are generated locally (P-256 with
+  the bundled pycryptodome on Windows). The Windows tools were downloaded only at release build time.
 
 ## On-device UI
 

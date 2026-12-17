@@ -1,6 +1,6 @@
 # Disco documentation
 
-These docs describe Disco 3.7.2. Changes made on `dev` after that release aren't covered yet.
+These docs describe Disco 3.8.0. Changes made on `dev` after that release aren't covered yet.
 
 ## Using Disco
 
@@ -38,6 +38,6 @@ their own page.
 
 ## Releases and legal
 
-- [3.7.2 release notes](releases/v3.7.2.md) · [3.7.2 binary record](RELEASE_3.7.2.md) · [Changelog](../CHANGELOG.md).
+- [3.8.0 release notes](releases/v3.8.0.md) · [3.8.0 binary record](RELEASE_3.8.0.md) · [Changelog](../CHANGELOG.md).
   Older release notes are kept as written; they describe their own version, not the current one.
 - [Licenses](../licenses/README.md) · [NOTICE](../NOTICE.md) · [SPL source](../SPL_SOURCE.md) · [Security](../SECURITY.md)

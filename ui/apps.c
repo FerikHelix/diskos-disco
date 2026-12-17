@@ -60,6 +60,8 @@ static void scan_apps(void){
         snprintf(a->name, sizeof a->name, "Listening Stats"); snprintf(a->exec, sizeof a->exec, "%s", APP_BUILTIN_STATS);
     }
     {app_t*a=&g_apps[g_napps++];md5_hex("cat-dash",8,a->id);snprintf(a->name,sizeof a->name,"Cat Dash");snprintf(a->exec,sizeof a->exec,"%s",APP_BUILTIN_RUNNER);}   /* built-in game */
+    {app_t*a=&g_apps[g_napps++];md5_hex("flappy-bird",11,a->id);snprintf(a->name,sizeof a->name,"Flappy Bird");snprintf(a->exec,sizeof a->exec,"%s",APP_BUILTIN_FLAPPY);}
+    {app_t*a=&g_apps[g_napps++];md5_hex("space-invaders",14,a->id);snprintf(a->name,sizeof a->name,"Space Invaders");snprintf(a->exec,sizeof a->exec,"%s",APP_BUILTIN_INVADERS);}
     {app_t*a=&g_apps[g_napps++];md5_hex("disc-shelf",10,a->id);snprintf(a->name,sizeof a->name,"Disc Shelf");snprintf(a->exec,sizeof a->exec,"%s",APP_BUILTIN_SHELF);}
     DIR *d = opendir(APPS_DIR);
     if(!d) return;

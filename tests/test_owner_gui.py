@@ -1,5 +1,5 @@
-# SPDX-License-Identifier: MIT
-# Copyright (c) 2026 diskOS contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 diskOS contributors
 """Linux GUI back end (diskos_installer.owner) and the app's artwork: keys, signing, finding the Disc, placing the
 update folder. No Tk display needed."""
 import os

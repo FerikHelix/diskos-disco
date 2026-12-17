@@ -201,9 +201,11 @@ static int wifi_radio_on(void){
 
 /* The radio as it really is (wpa_supplicant running), not the saved "wifi_on" intent: a /proc walk, no shell, cheap
  * enough for the Quick Settings tile's once-a-second paint. Both the tile and its tap use this. */
-static int g_live_cached = -1; static uint32_t g_live_at;   /* the tile repaints every second: walk /proc at most every 1.5 s */
+/* The tile repaints every second: walk /proc at most every 3 s. UI toggles invalidate the cache immediately. */
+#define WIFI_LIVE_CACHE_MS 3000
+static int g_live_cached = -1; static uint32_t g_live_at;
 int wifi_radio_live(void){
-    if(g_live_cached >= 0 && lv_tick_elaps(g_live_at) < 1500) return g_live_cached;
+    if(g_live_cached >= 0 && lv_tick_elaps(g_live_at) < WIFI_LIVE_CACHE_MS) return g_live_cached;
     DIR *d = opendir("/proc"); if(!d) return cfg_get_int("wifi_on", 1);
     struct dirent *e; int found = 0;
     while(!found && (e = readdir(d))){
@@ -893,8 +895,10 @@ static void add_net_row(const char *ssid, int signal, int secured, int connected
     lv_obj_t *t = lv_label_create(r);
     lv_label_set_text(t, ssid);
     lv_label_set_long_mode(t, LV_LABEL_LONG_SCROLL_CIRCULAR);
-    lv_obj_set_pos(t, tx, 13); lv_obj_set_size(t, WROW_W - 78 - tx, 24);
-    lv_obj_set_style_text_font(t, th_simple()?TF(UI_20):th_null()?TF(UI_18):ui_font_cjk(18), 0);       /* SSIDs are user data: Cyrillic/CJK-capable (issue #3) */
+    const lv_font_t *tfont = th_simple()?TF(UI_20):th_null()?TF(UI_18):ui_font_cjk(18);
+    lv_obj_set_style_text_font(t, tfont, 0);       /* SSIDs are user data: Cyrillic/CJK-capable (issue #3) */
+    lv_obj_set_size(t, WROW_W - 78 - tx, lv_font_get_line_height(tfont));
+    lv_obj_set_pos(t, tx, 13 + (24 - lv_font_get_line_height(tfont)) / 2);
     lv_obj_set_style_text_color(t, TC(TEXT_PRIMARY), 0);
 
     if(secured){
@@ -1187,7 +1191,7 @@ void wifi_create(lv_obj_t *root){
 
     lv_obj_t *rb = lv_button_create(root);
     lv_obj_remove_style_all(rb);
-    lv_obj_set_size(rb, 34, 34); lv_obj_align(rb, LV_ALIGN_TOP_MID, -106, 59);
+    lv_obj_set_size(rb, 34, 34); lv_obj_align(rb, LV_ALIGN_TOP_MID, -96, 59);
     lv_obj_set_ext_click_area(rb, 8);
     lv_obj_set_style_radius(rb, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_bg_color(rb, TC(SURFACE), 0);
@@ -1203,7 +1207,7 @@ void wifi_create(lv_obj_t *root){
     /* network list (carries connected/off/scanning state itself), curved with the circle */
     g_list = lv_obj_create(root);
     lv_obj_remove_style_all(g_list);
-    lv_obj_set_pos(g_list, (360 - WROW_W) / 2, 182); lv_obj_set_size(g_list, WROW_W, 170);
+    lv_obj_set_pos(g_list, (360 - WROW_W) / 2, 182); lv_obj_set_size(g_list, WROW_W, 108);
     lv_obj_set_style_pad_bottom(g_list, 30, 0);
     lv_obj_set_style_bg_opa(g_list, LV_OPA_TRANSP, 0);
     lv_obj_set_style_pad_row(g_list, 4, 0);

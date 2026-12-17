@@ -9,6 +9,8 @@
  *
  * Usage:
  *   diskos-artdec art   <input> <outdir>   writes <outdir>/c.bmp (148x148), t.bmp (42x42), b.bmp (360x360 blurred)
+ *   diskos-artdec art-sharp <input> <outdir> <sharp.bgra>  same three plus the 364x364 BGRA sharp poster from one decode
+ *   diskos-artdec art-soft / art-soft-sharp  Squash's soft backdrop variant of the same modes
  *   diskos-artdec roulette <input> <outfile> [budget_kib] writes 224x224 BGRA, bounded Roulette job
  *   diskos-artdec saver <input> <outfile>  writes 360x360 top-down BGRA (518400 bytes), for the vinyl screensaver
  * <input> is an audio file with an embedded picture (MP3/ID3v2.2-2.4, FLAC, Ogg/Opus/Vorbis, MP4/M4A, WAV with an ID3
@@ -988,7 +990,8 @@ static int artdec_main(int argc, char **argv){
 int main(int argc, char **argv){
 #endif
     int roulette = argc>=2 && !strcmp(argv[1], "roulette");
-    if(argc != 4 && !(roulette && argc==5)) return ST_USAGE;
+    int art_sharp = argc>=2 && (!strcmp(argv[1], "art-sharp") || !strcmp(argv[1], "art-soft-sharp"));
+    if(argc != 4 && !(roulette && argc==5) && !(art_sharp && argc==5)) return ST_USAGE;
     if(roulette){
         /* Roulette-only cap: all existing artwork modes keep their current budget. */
         size_t cap=16u<<20;
@@ -999,10 +1002,10 @@ int main(int argc, char **argv){
         }
         if(g_budget>cap)g_budget=cap;
     }
-    int soft = !strcmp(argv[1],"art-soft");
+    int soft = !strcmp(argv[1],"art-soft") || !strcmp(argv[1],"art-soft-sharp");
     int saver = !strcmp(argv[1], "saver");
     int poster = !strcmp(argv[1], "poster");
-    if(!roulette && !saver && !poster && !soft && strcmp(argv[1], "art")) return ST_USAGE;
+    if(!roulette && !saver && !poster && !soft && !art_sharp && strcmp(argv[1], "art")) return ST_USAGE;
 #ifndef ARTDEC_INPROC
     if(limits()) return ST_LIMIT;                             /* in-process: the budget above still applies */
 #endif
@@ -1070,17 +1073,19 @@ int main(int argc, char **argv){
     if(snprintf(pc, sizeof pc, "%s/c.bmp", argv[3]) >= (int)sizeof pc ||
        snprintf(pt, sizeof pt, "%s/t.bmp", argv[3]) >= (int)sizeof pt ||
        snprintf(pb, sizeof pb, "%s/b.bmp", argv[3]) >= (int)sizeof pb){ stbi_image_free(pic.rgb); return ST_USAGE; }
-    uint16_t *c = NULL, *t = NULL, *b = NULL;
+    uint16_t *c = NULL, *t = NULL, *b = NULL, *sh = NULL;
     rc = make(&pic, 148, 1, 0, &c);
     if(rc == ST_OK) rc = make(&pic, 42, 1, 0, &t);
     if(rc == ST_OK) rc = soft?make_soft_backdrop(&pic,&b):make(&pic,360,0,1,&b);
+    if(art_sharp && rc == ST_OK) rc = make(&pic, 364, 0, 0, &sh);
     stbi_image_free(pic.rgb);
-    int mc = 0, mt = 0, mb = 0;
+    int mc = 0, mt = 0, mb = 0, ms = 0;
     if(rc == ST_OK) rc = write_bmp(pc, c, 148, &mc);
     if(rc == ST_OK) rc = write_bmp(pt, t, 42, &mt);
     if(rc == ST_OK) rc = write_bmp(pb, b, 360, &mb);
-    if(rc != ST_OK){ if(mc) unlink(pc); if(mt) unlink(pt); if(mb) unlink(pb); }
-    bfree(c); bfree(t); bfree(b);
+    if(art_sharp && rc == ST_OK) rc = write_bgra(argv[4], sh, 364, &ms);
+    if(rc != ST_OK){ if(mc) unlink(pc); if(mt) unlink(pt); if(mb) unlink(pb); if(ms) unlink(argv[4]); }
+    bfree(c); bfree(t); bfree(b); bfree(sh);
     return rc;
 }
 
@@ -1104,7 +1109,7 @@ static size_t artdec_mem_budget(void){
     avail -= reserve;
     return avail < BUDGET_BYTES ? (size_t)avail : BUDGET_BYTES;
 }
-static int artdec_run(const char *mode, const char *input, const char *out, size_t cap, const atomic_int *cancel){
+static int artdec_run(const char *mode, const char *input, const char *out, const char *sharp_out, size_t cap, const atomic_int *cancel){
     static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
     pthread_mutex_lock(&mu);
     if(cancel && atomic_load(cancel)){pthread_mutex_unlock(&mu);return ST_LIMIT;}
@@ -1114,8 +1119,8 @@ static int artdec_run(const char *mode, const char *input, const char *out, size
     g_fd = -1; g_fsize = 0; g_ioerr = 0; g_ncand = g_saw_picture = g_malformed = g_limited = 0;
     g_ntags = 0; g_atoms = 0; g_live = g_peak = 0; g_over_budget = 0; g_blocks = NULL;
     memset(g_cand, 0, sizeof g_cand);
-    char *argv[5] = { (char *)"diskos-artdec", (char *)mode, (char *)input, (char *)out, NULL };
-    int rc = artdec_main(4, argv);
+    char *argv[6] = { (char *)"diskos-artdec", (char *)mode, (char *)input, (char *)out, (char *)sharp_out, NULL };
+    int rc = artdec_main(sharp_out ? 5 : 4, argv);
     if(g_fd >= 0){ close(g_fd); g_fd = -1; }
     while(g_blocks){ bhdr *h = g_blocks; g_blocks = h->s.next; free(h); }
     g_live = 0; g_ntags = 0; g_budget = BUDGET_BYTES;
@@ -1123,9 +1128,12 @@ static int artdec_run(const char *mode, const char *input, const char *out, size
     return rc;
 }
 int artdec_inproc(const char *mode,const char *input,const char *out){
-    return artdec_run(mode,input,out,0,NULL);
+    return artdec_run(mode,input,out,NULL,0,NULL);
+}
+int artdec_inproc_art(const char *mode,const char *input,const char *out,const char *sharp_out){
+    return artdec_run(mode,input,out,sharp_out,0,NULL);
 }
 int artdec_roulette(const char *input,const char *out,size_t cap,const atomic_int *cancel){
-    return artdec_run("roulette",input,out,cap,cancel);
+    return artdec_run("roulette",input,out,NULL,cap,cancel);
 }
 #endif

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 diskOS contributors
 """Mask-ROM USB flashing - Python wrapper around the PROVEN native binaries
 (usbboot + the my_write6 DRAM NAND writer + the X2000 SPL). We do NOT reimplement
 the flashing protocol; we orchestrate it, watch it, and interpret the result.
@@ -7,6 +9,7 @@ debug-struct parse) folded in natively, plus honest progress and fail-closed
 result interpretation.
 """
 
+import ctypes
 import os
 import shutil
 import signal
@@ -14,9 +17,14 @@ import struct
 import subprocess
 import tempfile
 
-from . import basegate, bundle, platform_probe
+from . import basegate, bundle, platform_probe, windows_usb
 from .reporter import CLIReporter
 from .errors import FlashError, DEVICE_RESULT_CODES, RECOVERABLE, WAIT_THEN_RECOVER
+
+
+def flash_eligible():
+    """Host admission for flashing; image/USB/writer gates remain separate."""
+    return platform_probe.is_supported()
 
 
 class BaseRefused(FlashError):
@@ -82,6 +90,9 @@ def _probe_helpers():
 
 def preflight(image_path, rep=None):
     """Validate the image and that exactly one device is in mask-ROM. Fail closed."""
+    windows = platform_probe.host()[0] == "windows"
+    if not flash_eligible():
+        raise FlashError(platform_probe.host_status(), code="E101")
     rep = rep or CLIReporter()
     if not os.path.exists(image_path):
         raise FlashError(f"image not found: {image_path}", code="E120")
@@ -93,7 +104,43 @@ def preflight(image_path, rep=None):
         if f.read(4) != SQUASH_MAGIC:
             raise FlashError("image is not a squashfs (bad magic) - not a diskOS/stock image", code="E122")
 
+    if windows:
+        bundle.verify_windows_flash_bundle()
     _probe_helpers()   # every bundled tool must actually execute (catches noexec /tmp, missing libs)
+
+    if windows:
+        from .errors import PreflightError
+        try:
+            target = windows_usb.require_target(windows_usb.inventory())
+        except PreflightError as e:
+            raise FlashError(e.message, code=e.code, action=e.action) from e
+        except OSError as e:
+            raise FlashError(f"Windows USB inventory failed: {e}", code="E112",
+                             action="fix USB enumeration and repeat the USB check") from e
+        tool = bundle.native("usbboot")
+        try:
+            def run(cmd, **kw):
+                return subprocess.run(cmd, env=bundle.native_env(tool), **kw)
+            raw = windows_usb.diagnostic(tool, runner=run, require_identity=True)
+            if raw["length"] != 5 or raw["hex"] != "5832303030":
+                raise ValueError("mask-ROM reply is not the validated X2000 identity")
+            if raw["instance_id"].upper() != target["instance_id"].upper():
+                raise ValueError("USB access checked a different device")
+        except (OSError, ValueError, subprocess.SubprocessError) as e:
+            raise FlashError(f"native mask-ROM access check failed: {e}", code="E115",
+                             action="power-cycle into fresh mask-ROM and repeat the USB check; "
+                                    "check the WinUSB binding and USB connection") from e
+        try:
+            after = windows_usb.require_target(windows_usb.inventory())
+        except PreflightError as e:
+            raise FlashError(e.message, code=e.code, action=e.action) from e
+        except OSError as e:
+            raise FlashError(f"Windows USB inventory failed: {e}", code="E112",
+                             action="fix USB enumeration and repeat the USB check") from e
+        if after["instance_id"].upper() != target["instance_id"].upper():
+            raise FlashError("the USB device changed during the access check", code="E126",
+                             action="reconnect only the Disc and try again")
+        return
 
     n = platform_probe.maskrom_count()
     if n == 0:
@@ -243,19 +290,37 @@ def _flash(image_path, target_ver, log_path, rep, launched):
             with _sleep_inhibited(rep):
                 # own session so a GUI/parent crash can't SIGPIPE the flasher; output goes
                 # to a file (never a pipe) so a closed reader can't deadlock or kill it.
+                popen_kw = {}
+                if platform_probe.host()[0] == "windows":
+                    popen_kw["creationflags"] = (getattr(subprocess, "CREATE_NO_WINDOW", 0)
+                                                 | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+                else:
+                    popen_kw["start_new_session"] = True
                 proc = subprocess.Popen(cmd, stdout=logf, stderr=subprocess.STDOUT,
-                                        env=bundle.native_env(cmd[0]), start_new_session=True)
+                                        env=bundle.native_env(cmd[0]), **popen_kw)
                 launched[0] = True                       # usbboot is running: from here on the Disc may be written
 
                 def _kill_flasher():
-                    # The flasher runs in its OWN session (start_new_session) so a parent SIGPIPE
+                    # The flasher runs in its OWN session/process group so a parent SIGPIPE
                     # can't kill it - but that also means it SURVIVES us. Kill the host process group
                     # and reap without blocking. NB this stops only the HOST side: once usbboot has
                     # started the writer, the writer keeps running ON THE DISC regardless.
-                    try:
-                        os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
-                    except OSError:
-                        proc.kill()
+                    if os.name == "nt":
+                        try:
+                            subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                           timeout=30)
+                        except (OSError, subprocess.SubprocessError):
+                            pass
+                        try:
+                            proc.kill()
+                        except OSError:
+                            pass
+                    else:
+                        try:
+                            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+                        except OSError:
+                            proc.kill()
                     try:
                         proc.wait(timeout=30)   # reap; don't block if stuck in D-state
                     except subprocess.TimeoutExpired:
@@ -361,16 +426,35 @@ def _flash(image_path, target_ver, log_path, rep, launched):
 class _sleep_inhibited:
     """Best-effort host sleep inhibitor for the duration of the flash. No-op if the
     platform tool isn't available; never blocks or fails the flash. If it CAN'T
-    inhibit sleep, it warns (B5) - a suspend mid-flash would abort it."""
+    inhibit sleep, it warns (B5) - a suspend mid-flash would abort it. On Windows
+    SetThreadExecutionState is required before launch (E116 if it fails)."""
 
-    def __init__(self, rep=None):
+    def __init__(self, rep=None, api=None, host=None):
         self.rep = rep
+        self._api = api
+        self._host = host
+        self._windows_api = None
 
     def __enter__(self):
         self.proc = None
-        o, _ = platform_probe.host()
+        o = (platform_probe.host()[0] if self._host is None else self._host)
         try:
-            if o == "macos":
+            if o == "windows":
+                api = self._api
+                if api is None:
+                    win_dll = getattr(ctypes, "WinDLL", None)
+                    if win_dll is None:
+                        raise OSError("Windows API unavailable")
+                    api = win_dll("kernel32", use_last_error=True)
+                try:
+                    api.SetThreadExecutionState.argtypes = [ctypes.c_uint32]
+                    api.SetThreadExecutionState.restype = ctypes.c_uint32
+                except AttributeError:
+                    pass
+                if not api.SetThreadExecutionState(0x80000001):
+                    raise OSError("SetThreadExecutionState failed")
+                self._windows_api = api
+            elif o == "macos":
                 self.proc = subprocess.Popen(["caffeinate", "-dimsu"])
             elif o == "linux":
                 import shutil
@@ -379,9 +463,15 @@ class _sleep_inhibited:
                     self.proc = subprocess.Popen(
                         ["systemd-inhibit", "--what=sleep:idle",
                          "--why=diskOS flash in progress", "sleep", "infinity"])
-        except Exception:
+        except Exception as exc:
             self.proc = None
-        if self.proc is None and self.rep is not None:
+            self._windows_api = None
+            if o == "windows":
+                raise FlashError(
+                    "could not hold the Windows system sleep request", code="E116",
+                    action="fix Windows power-request access before retrying; "
+                           "nothing was sent to the Disc") from exc
+        if self.proc is None and self._windows_api is None and self.rep is not None:
             self.rep.warning(
                 "could not auto-inhibit system sleep on this host - make sure your "
                 "computer will NOT sleep/suspend for the next ~25 minutes (a suspend "
@@ -389,6 +479,12 @@ class _sleep_inhibited:
         return self
 
     def __exit__(self, *exc):
+        if self._windows_api is not None:
+            try:
+                self._windows_api.SetThreadExecutionState(0x80000000)
+            except Exception:
+                pass
+            self._windows_api = None
         if self.proc:
             try:
                 self.proc.terminate()

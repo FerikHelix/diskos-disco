@@ -6,7 +6,7 @@ After the first install, new versions of Disco go on through the SD card: no ref
 signed with your own keys, and the Disc checks the signature before it installs anything. The new version then
 starts on trial, and if it doesn't work out, the Disc goes back to the previous one by itself.
 
-**Using the Windows or Linux app?** Its Update tab does steps 2 to 4 for you. Go straight to
+**Using the Windows or Linux app?** Its Advanced options / Update tab does steps 2 to 4 for you. Go straight to
 [step 5](#5-install-and-accept). This page covers the command line and what happens underneath.
 
 An update replaces the Disco interface (`mq_ui`), built-in apps included. It doesn't touch FiiO's player, the boot

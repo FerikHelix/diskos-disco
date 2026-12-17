@@ -1,5 +1,17 @@
 # diskOS installer - third-party components & licenses
 
+diskOS is free software under the **GNU GPL v3.0 or later** (see `LICENSE`). The installer, build
+scripts, tests and docs are licensed GPL-3.0-or-later, with third-party components keeping their own
+licences as listed below.
+
+## Licence history
+
+Earlier releases published the Python installer, build scripts and docs under the MIT licence. The
+MIT text is kept verbatim in [`licenses/MIT-diskos-pre-native-windows.txt`](licenses/MIT-diskos-pre-native-windows.txt);
+that permission remains available for copies received under it. From the native Windows installer
+release onward, project code outside `ui/` is GPL-3.0-or-later too. Files contributed by outside
+authors under MIT remain available under the MIT notice.
+
 The diskOS installer ships the third-party programs and libraries below. Each is invoked as a
 separate program or loaded as a library; this document provides the required attribution and points
 to the corresponding source that ships alongside the binaries. The full verbatim license texts are in
@@ -18,7 +30,9 @@ The official notice is available at <https://www.unicode.org/license.txt>.
 | Component | Purpose | License | Source |
 |---|---|---|---|
 | **usbboot** | Ingenic X2000 mask-ROM USB loader (the flasher front-end) | **GPL-2.0-or-later** - (c) 2021 Aidan MacDonald, (c) 2015 Amaury Pouly | included: `src/usbboot/` (built from this) |
-| **mksquashfs / unsquashfs** | build/extract the rootfs image | **GPL-2.0-or-later** | Linux: 4.6.1 in `corresponding-source/squashfs-tools_4.6.1*`; macOS arm64: 4.7.5 in `corresponding-source/macos-arm64/` |
+| **mksquashfs / unsquashfs** | build/extract the rootfs image | **GPL-2.0-or-later** | Linux: 4.6.1 in `corresponding-source/squashfs-tools_4.6.1*`; macOS arm64: 4.7.5 in `corresponding-source/macos-arm64/`; Windows x86_64: 4.6.1 from the same tarball plus `corresponding-source/msys2-squashfs.patch` |
+| **bind_winusb.exe** (Windows) | isolated elevated helper that binds Microsoft's built-in WinUSB driver to the mask-ROM instance | **GPL-3.0-or-later** project code | `src/windows-driver/bind_winusb.{c,rc,manifest}`, built by `build/build-windows-driver.sh` |
+| **msys-2.0.dll** (Windows) | MSYS2 runtime next to the native Windows tools | **LGPL-3.0-or-later with Cygwin linking exception**; some files BSD/newlib per-file terms | MSYS2 runtime 3.6.10-6 source asset `msys2-runtime-3.6.10-6.src.tar.zst` (fetched/authenticated by `build/fetch-windows-sources.sh`); texts and notices in `licenses/windows/` |
 | **dropbearmulti** (Dropbear SSH **2022.83**) | embedded in the diskOS image; started by the opt-in Debug Mode for SSH-over-WiFi | **MIT-style** ((c) 2002-2020 Matt Johnston; components under MIT/BSD/public-domain) - text in `licenses/LICENSE-dropbear.txt` | https://matt.ucc.asn.au/dropbear/dropbear.html (v2022.83; **predates the CVE-2023-48795 "Terrapin" Strict-KEX mitigation - an update is planned**. Debug Mode SSH is opt-in and short-lived, and Dropbear's Terrapin exposure is limited.) |
 
 `usbboot` and squashfs-tools are **GPL-2.0-or-later**, so anyone redistributing them must make their
@@ -29,6 +43,11 @@ as the binaries (GPL-2.0 section 3(a), plus the "same place" provision in sectio
 `usbboot`'s own source is `src/usbboot/usbboot.c`;
 **Linux squashfs-tools 4.6.1** source is `corresponding-source/squashfs-tools_4.6.1*`. The macOS arm64 4.7.5 source, Homebrew patch, dependency sources and formulas are in `corresponding-source/macos-arm64/`. The Linux tools are rebuilt by
 `build/build-usbboot-static.sh` / `build/build-squashfs-static.sh`.
+**Windows x86_64** uses the same `usbboot.c`, `squashfs-tools_4.6.1.orig.tar.gz` and
+`lzo2_2.10.orig.tar.gz`, plus `corresponding-source/libusb-1.0_1.0.27.orig.tar.bz2`,
+`corresponding-source/msys2-squashfs.patch` and `src/windows-driver/` (see
+`build/WINDOWS_FROZEN_DEPENDENCIES.md` and `licenses/windows/README.md`). The pinned MSYS2 runtime
+source/signature is fetched by `build/fetch-windows-sources.sh` and is not committed.
 
 **Static linking (Linux):** the prebuilt Linux `usbboot`, `mksquashfs`, and `unsquashfs` are shipped
 **fully statically linked** (built with `gcc -static` on a glibc host). They therefore statically
@@ -65,8 +84,10 @@ notices are not our obligation. Their license texts (for reference) are still li
 > If you instead build a self-contained PyInstaller onefile yourself (`build/build.sh`), *that*
 > binary embeds CPython + ~90 native libraries and you become the redistributor of them - see
 > [`licenses/THIRD_PARTY_BUNDLED.md`](licenses/THIRD_PARTY_BUNDLED.md) for the enumeration and
-> obligations. The **published release does not do this**; it distributes source + the native flash
-> tools below.
+> obligations. The **Linux/macOS source release** does not do this; it distributes source + the
+> native flash tools below. The native Windows package (`build/build-windows.ps1`) is a PyInstaller
+> onedir build that redistributes its CPython/Tk runtime and Python dependencies; its pinned build
+> inputs are recorded in `build/windows-build.lock` and `build/WINDOWS_FROZEN_DEPENDENCIES.md`.
 
 ## Bundled device blobs
 
@@ -77,10 +98,10 @@ notices are not our obligation. Their license texts (for reference) are still li
 
 ## Python dependencies (fetched by your pip, not redistributed by us)
 
-`./install.sh` installs these from PyPI into a local `.venv`; **CPython** comes from your own system
-Python. This project does not ship any of them, so their license texts are listed here only for
-reference. (**PyInstaller** is used *only* if you build the optional onefile yourself; it is not
-involved in the source release.)
+`./install.sh` installs these from PyPI into a local `.venv` for Linux/macOS source runs; **CPython**
+comes from your own system Python. The native Windows package bundles CPython, Tcl/Tk, PyInstaller,
+pyusb, pycryptodome, certifi and platformdirs from the hash-locked build closure; its inputs and
+notices are indexed in `build/WINDOWS_FROZEN_DEPENDENCIES.md` and `licenses/README.md`.
 
 | Component | License |
 |---|---|
@@ -108,16 +129,16 @@ rebuild and relink `usbboot` against a modified libusb using the included source
 
 ## diskOS's own code
 
-- **The Python installer, build scripts, and docs** in this repo are licensed **MIT** -
-  `Copyright (c) 2026 diskOS contributors`. See `LICENSE`.
-- **`payload/diskos-launch`** is MIT project tooling; source: `src/launcher/diskos_launch.c`,
-  built by `build/build-launcher.sh`.
+- **The Python installer, build scripts, tests and docs** in this repo are licensed
+  **GPL-3.0-or-later** - `Copyright (C) 2026 diskOS contributors`. See `LICENSE`; earlier MIT releases
+  and their notice are covered above.
+- **`payload/diskos-launch`** is GPL-3.0-or-later project code; source:
+  `src/launcher/diskos_launch.c`, built by `build/build-launcher.sh`.
 - **`payload/diskos-bootprobe`** is GPL-3.0-or-later UI helper code; source:
   `ui/tools/diskos_bootprobe.c`, built with the UI tools.
 - **The diskOS UI source** (`ui/`, built to `payload/mq_ui`, static-musl MIPS) is licensed
-  **GPL-3.0-or-later** (`ui/COPYING`, `licenses/GPL-3.0.txt`; (c) diskOS contributors) - deliberately
-  separate from the MIT tooling above so UI forks stay open. It bundles LVGL (MIT), SQLite (public
-  domain), jsmn (MIT), md5 (public domain), and Montserrat / Source Han Sans / Font Awesome /
+  **GPL-3.0-or-later** (`ui/COPYING`, `licenses/GPL-3.0.txt`; (c) diskOS contributors). It bundles
+  LVGL (MIT), SQLite (public domain), jsmn (MIT), md5 (public domain), and Montserrat / Source Han Sans / Font Awesome /
   IBM Plex Mono (as `diskos_mono`) / Doto (as `diskos_dot`) and the theme fonts Inter, DSEG7 Classic, JetBrains Mono,
   Space Grotesk, IBM Plex Sans, Nunito, Courier Prime and Rubik Glitch (as `diskos_<theme>_*`) (all OFL-1.1);
   see `ui/README.md` and `ui/licenses/`. The additional Now Playing Inter Semibold and
@@ -176,9 +197,11 @@ rebuild and relink `usbboot` against a modified libusb using the included source
 ### License and source notes
 - Full license texts shipped in [`licenses/`](licenses/) (GPL-2.0, LGPL-2.1, BSD, PSF, LVGL-MIT,
   dropbear, Font Awesome OFL/CC-BY) - see [`licenses/README.md`](licenses/README.md).
-- diskOS installer/tooling license: **MIT** (`LICENSE`). The diskOS **UI source** is published
-  under **GPL-3.0-or-later** in `ui/` (`ui/COPYING`, `licenses/GPL-3.0.txt`) with its embedded
-  LVGL/SQLite/jsmn/Font Awesome/Montserrat/Source Han Sans/IBM Plex Mono/Doto/theme-font notices shipped.
+- diskOS project code (installer, build scripts, tests, docs and the UI source in `ui/` with its
+  embedded LVGL/SQLite/jsmn/Font Awesome/Montserrat/Source Han Sans/IBM Plex Mono/Doto/theme-font
+  notices) is licensed **GPL-3.0-or-later** (`LICENSE`, `ui/COPYING`, `licenses/GPL-3.0.txt`).
+  Third-party components keep their own licences; earlier MIT releases remain available under the
+  MIT text in `licenses/MIT-diskos-pre-native-windows.txt`.
 - Upstream versions and corresponding source are shipped in-tree for the GPL/LGPL native
   binaries: Linux squashfs-tools 4.6.1 and libusb 1.0.27; macOS arm64 squashfs-tools 4.7.5 and libusb 1.0.30; liblzo2 2.10, the SPL, and usbboot. Source is in [`corresponding-source/`](corresponding-source/) and [`spl-src/`](spl-src/).
   The SPL includes the unresolved DDR parameter block described in [`SPL_SOURCE.md`](SPL_SOURCE.md).

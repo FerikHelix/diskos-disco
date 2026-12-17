@@ -4,6 +4,7 @@
  * you left off. Audiobooks are kept out of the music Songs/Albums/Artists views (mdb_load excludes
  * .m4b); this is the one place they show. */
 #include "books.h"
+#include "power_sched.h"
 #include "theme.h"
 #include "theme_kit.h"
 #include "screens.h"
@@ -460,7 +461,8 @@ static void ch_step_cb(lv_event_t *e){
 }
 static void ch_list_cb(lv_event_t *e){ (void)e; if(g_chap_ov){ lv_obj_remove_flag(g_chap_ov, LV_OBJ_FLAG_HIDDEN); } }
 static void ch_list_close_cb(lv_event_t *e){ (void)e; if(g_chap_ov) lv_obj_add_flag(g_chap_ov, LV_OBJ_FLAG_HIDDEN); }
-static void ch_tick(lv_timer_t *t){ (void)t; if(screen_current() == SCR_CHAPTERS && g_chap_ov && lv_obj_has_flag(g_chap_ov, LV_OBJ_FLAG_HIDDEN)) chapters_paint(); }
+static int chapters_want(void *ctx){(void)ctx;return screen_current()==SCR_CHAPTERS;}
+static void ch_tick(lv_timer_t *t){ (void)t; if(screen_current() == SCR_CHAPTERS && !ui_display_is_off() && g_chap_ov && lv_obj_has_flag(g_chap_ov, LV_OBJ_FLAG_HIDDEN)) chapters_paint(); }
 static lv_obj_t *ch_btn(lv_obj_t *root, const char *txt, int cx, int w, int dir, lv_event_cb_t cb){
     lv_obj_t *b = lv_button_create(root);
     lv_obj_remove_style_all(b);
@@ -540,7 +542,7 @@ void chapters_create(lv_obj_t *root){
     lv_obj_set_scrollbar_mode(g_chap_list, LV_SCROLLBAR_MODE_OFF);
     lv_obj_add_flag(g_chap_list, LV_OBJ_FLAG_SCROLL_MOMENTUM);
     lv_obj_add_flag(g_chap_ov, LV_OBJ_FLAG_HIDDEN);
-    if(!g_ch_tmr) g_ch_tmr = lv_timer_create(ch_tick, 1000, NULL);
+    if(!g_ch_tmr){ g_ch_tmr = lv_timer_create(ch_tick, 1000, NULL); ui_power_watch(g_ch_tmr, chapters_want, NULL); }
 }
 
 void chapters_open(void){

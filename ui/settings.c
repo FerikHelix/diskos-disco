@@ -1958,7 +1958,7 @@ static lv_obj_t *make_list(lv_obj_t *root){
 static lv_obj_t *setting_card(lv_obj_t *list){
     lv_obj_t *row = lv_button_create(list);
     lv_obj_remove_style_all(row);
-    lv_obj_set_size(row, 288, th_null()?64:TH_ROW_H);
+    lv_obj_set_size(row, th_braun2()?280:288, th_null()?64:TH_ROW_H);
     lv_obj_set_style_radius(row, th_disco_family() ? LV_RADIUS_CIRCLE : TH_R_ROW, 0);   /* Disco: rounded line containers */
     lv_obj_set_style_bg_color(row, TC(SURFACE), 0);
     lv_obj_set_style_bg_opa(row, LV_OPA_70, 0);
@@ -2189,7 +2189,9 @@ void setlist_refresh(void){
         lv_obj_set_pos(lbl,18,th_simple() ? 14 : 16);
         lv_obj_set_width(lbl,s->type==ST_READONLY || setting_unavailable(s) || display_disabled_reason(s) || (th_null() && s->cfg_key && !strcmp(s->cfg_key,"null_side"))?116:202);
         lv_label_set_long_mode(lbl,LV_LABEL_LONG_SCROLL_CIRCULAR);
-        lv_obj_set_style_text_font(lbl, th_simple() ? ui_font_cjk(20) : TH_F_LIST, 0);
+        const lv_font_t *lf = th_simple() ? ui_font_cjk(20) : TH_F_LIST;
+        lv_obj_set_style_text_font(lbl, lf, 0);
+        lv_obj_set_height(lbl, lv_font_get_line_height(lf));   /* one-line scroll: never taller than its line box */
         lv_obj_set_style_text_color(lbl, TC(TEXT_PRIMARY), 0);
 
         char b[40]; row_value(s, b, sizeof b);
@@ -2235,7 +2237,7 @@ void setlist_refresh(void){
          * columns clipped long names at the curved screen edge. */
         if(s->type==ST_READONLY || setting_unavailable(s) || display_disabled_reason(s)){
             lv_obj_set_pos(lbl,18,4);lv_obj_set_width(lbl,lv_pct(88));
-            lv_obj_set_height(lbl,lv_font_get_line_height(TH_F_LIST));
+            lv_obj_set_height(lbl,lv_font_get_line_height(lv_obj_get_style_text_font(lbl,0)));
             lv_label_set_long_mode(lbl,LV_LABEL_LONG_SCROLL_CIRCULAR);
             lv_obj_set_pos(vl,18,36);lv_obj_set_width(vl,lv_pct(88));lv_obj_set_height(vl,18);
             lv_obj_set_style_text_align(vl,LV_TEXT_ALIGN_LEFT,0);

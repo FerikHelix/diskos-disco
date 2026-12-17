@@ -1,4 +1,5 @@
 #include "scrub_math.h"
+#include "touch.h"
 #include "simple_theme.h"
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "imm_record.h"
@@ -128,6 +129,7 @@ static lv_obj_t *np_mid_btn;                /* poster: tap the title -> the albu
 static lv_timer_t *imm_timer;
 static int32_t imm_angle;
 static int imm_in_tag;
+static anim_token_t fsart_tok, imm_in_tok, imm_out_tok;
 
 static int imm_tracking,imm_dragging,imm_anchor_valid,imm_edge,imm_action,imm_last_angle,imm_dirty;
 static int imm_pull,imm_pull_live;   /* an edge pull: IMM_PULL_TOP/BOTTOM/RIGHT; live once it reads as inward */
@@ -329,11 +331,8 @@ void ui_np_backdrop_enabled(int on){
 }
 static int seek_on_band(int x, int y, int tol){
     if(g_seek_bar){ lv_area_t a; lv_obj_get_coords(g_seek_bar, &a);
-        return x>=a.x1-12 && x<=a.x2+12 && y>=a.y1-tol && y<=a.y2+tol; }
-    int dx = x - RING_CX, dy = y - RING_CY;
-    int d2 = dx*dx + dy*dy;
-    int lo = RING_R - tol, hi = RING_R + tol;
-    return d2 >= lo*lo && d2 <= hi*hi;
+        return ui_touch_box_hit(x, y, a.x1 - 12, a.y1 - tol, lv_area_get_width(&a) + 24, lv_area_get_height(&a) + 2 * tol); }
+    return ui_touch_ring_hit(x, y, RING_CX, RING_CY, RING_R - tol, RING_R + tol);
 }
 static double seek_rel_angle(int x, int y){
     double a = atan2((double)(y - RING_CY), (double)(x - RING_CX)) * 57.2957795;
@@ -379,11 +378,15 @@ int ui_np_seek_move(int x, int y){
     if(!g_seek_cand) return 0;
     int dx = x - g_seek_sx, dy = y - g_seek_sy;
     int adx = dx<0?-dx:dx, ady = dy<0?-dy:dy;
-    if(!seek_on_band(x, y, g_tol_wander)){         /* wandered off the ring -> a nav swipe */
-        if(g_seek_on){ g_seek_on = 0; g_scrubbing = 0; seek_show(shown_progress); if(th_braun2()) ui_seek_preview(0, 0, 0); }
-        g_seek_cand = 0; return 0;
+    if(!seek_on_band(x, y, g_tol_wander)){
+        if(!g_seek_on){                            /* moved off before confirming: leave it to nav gestures */
+            g_seek_cand = 0; return 0;
+        }
+        /* Drag capture: once a seek is confirmed, leaving the visual band keeps
+         * tracking and commits on release/press-lost instead of becoming a swipe. */
     }
     if(!g_seek_on){
+        if(!seek_on_band(x, y, g_tol_wander)){ g_seek_cand = 0; return 0; }
         if(adx < 20 && ady < 20) return 0;            /* not enough travel to classify; hold the arc */
         if(th_zune()){                                /* Zune: a seek moves ALONG the rim; a drag toward or away from the
                                                        * centre is a swipe (back, hub, drawer) and is left to them */
@@ -1238,7 +1241,8 @@ static void zi_controls(int on); static void zi_tick(lv_timer_t *t); static void
 void ui_np_fsart_open(void){
     if(!fsart || fsart_on || !g_np_have) return;       /* nothing to show if no track */
     if(g_zi_dim){zi_controls(0);zi_scrub(0,0,0);}
-    lv_anim_delete(fsart, NULL);lv_anim_delete(&imm_out_tag,NULL); /* reopening cancels every previous close callback */
+    anim_token_cancel(&fsart_tok);anim_token_cancel(&imm_out_tok); /* reopening cancels every previous close callback */
+    anim_token_cancel(&imm_in_tok);
     imm_fast = 0;imm_frame_period=41;imm_record_set_smoothing(1);imm_overlay_mode(0);
     if(imm_scrim) lv_obj_remove_flag(imm_scrim,LV_OBJ_FLAG_HIDDEN);
     fsart_path[0] = '\0';
@@ -1248,7 +1252,7 @@ void ui_np_fsart_open(void){
     lv_obj_remove_flag(fsart, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(fsart);
     if(th_disco_family() || th_null()) lv_obj_set_style_opa(fsart, LV_OPA_COVER, 0);
-    else anim_fade(fsart, LV_OPA_TRANSP, LV_OPA_COVER, 240, NULL);
+    else anim_token_fade(&fsart_tok, fsart, LV_OPA_TRANSP, LV_OPA_COVER, 240, ANIM_EASE_STANDARD, NULL, NULL);
     fsart_on = 1;
     if(imm_spin){                                      /* Immersive is independent of the main Music layout. */
         if(g_poster_stale) poster_reload();               /* decode the sharp cover now, not on every track */
@@ -1300,14 +1304,12 @@ static void imm_in_set(int v){                                      /* v 0..1000
     for(int j = 0; j < 3; j++) if(imm_lyr[j]) lv_obj_set_style_opa(imm_lyr[j], o, 0);
 }
 static void imm_in_exec(void *x, int32_t v){ (void)x; imm_in_set(v); }
-static void imm_in_done(lv_anim_t *a){ (void)a; imm_in_set(1000); imm_boost = 0; }
+static void imm_in_done(void *ctx){ (void)ctx; imm_in_set(1000); imm_boost = 0; }
 static void imm_in_start(void){
     if(!imm_spin) return;
-    lv_anim_delete(&imm_in_tag, NULL);
     imm_in_set(0);
-    lv_anim_t a; lv_anim_init(&a); lv_anim_set_var(&a, &imm_in_tag); lv_anim_set_exec_cb(&a, imm_in_exec);
-    lv_anim_set_values(&a, 0, 1000); lv_anim_set_duration(&a, th_simple()?400:750); lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
-    lv_anim_set_completed_cb(&a, imm_in_done); lv_anim_start(&a);
+    anim_token_bind(&imm_in_tok, (lv_obj_t *)&imm_in_tag, imm_in_exec);
+    anim_token_start(&imm_in_tok, 0, 1000, th_simple()?400:750, ANIM_EASE_STANDARD, imm_in_done, NULL);
 }
 void dhome_imm_return(void);
 static void imm_out_exec(void *x, int32_t v){
@@ -1330,13 +1332,14 @@ static void imm_cold_release(void){
     free(g_spinbuf);g_spinbuf=NULL;free(imm_frame);imm_frame=NULL;g_spin_ok=imm_fast=0;
     imm_record_set_cd(0);   /* its sheen buffers (0.74 MB) too; rebuilt with the picture on the next open */
 }
-static void imm_out_done(lv_anim_t *a){
-    (void)a;if(fsart_on)return;
+static void imm_out_done(void *ctx){
+    (void)ctx;if(fsart_on)return;
     imm_boost = 0; if(imm_spin) lv_image_set_scale(imm_spin, imm_fast || g_spin_ok ? 256 : (uint32_t)(364 * 256 / CBMP));   /* rest for next time */
-    if(!th_zune()){ screen_skip_anim_once(); screen_home(); if(th_disco_family()) dhome_imm_return(); }
+    if(!th_zune() && screen_current()!=SCR_HOME){ screen_skip_anim_once(); screen_home(); }
+    if(!th_zune() && th_disco_family()) dhome_imm_return();
     if(fsart) lv_obj_add_flag(fsart, LV_OBJ_FLAG_HIDDEN);imm_cold_release();
 }
-static void fsart_hidden_cb(lv_anim_t *a){ (void)a; if(!fsart_on){if(fsart)lv_obj_add_flag(fsart,LV_OBJ_FLAG_HIDDEN);imm_cold_release();} }
+static void fsart_hidden_cb(void *ctx){ (void)ctx; if(!fsart_on){if(fsart)lv_obj_add_flag(fsart,LV_OBJ_FLAG_HIDDEN);imm_cold_release();} }
 /* Shared Immersive controls: tap to dim the record and show metadata, transport,
  * times and lyrics toggle. Auto-hide allows extra time for scrolling names.
  * Zune retains its full rim and large circular-seek timestamp. */
@@ -1562,25 +1565,29 @@ void ui_np_fsart_close(void){
     if(g_zi_dim){ zi_scrub(0, 0, 0); if(g_zi_ctl_on)zi_controls(0); }
     imm_lyric_reset();
     if(!fsart || !fsart_on) return;
-    lv_anim_delete(&imm_in_tag,NULL);  /* an early exit must not keep settling the disc */
+    anim_token_cancel(&imm_in_tok);  /* an early exit must not keep settling the disc */
     imm_control_reset();fsart_on = 0;imm_volume_input_restore();
 
     if(imm_timer){ lv_timer_delete(imm_timer); imm_timer = NULL; }
-    if((th_disco_family() || th_null() || th_zune()) && screen_current() == SCR_NOWPLAYING && screen_get_anim() && imm_spin && !lv_obj_has_flag(imm_spin, LV_OBJ_FLAG_HIDDEN)){
-        lv_anim_delete(&imm_out_tag, NULL);                  /* the record lifts off, then Music slides back in */
-        lv_obj_set_style_opa(fsart, LV_OPA_COVER, 0);
-        lv_anim_t a; lv_anim_init(&a); lv_anim_set_var(&a, &imm_out_tag); lv_anim_set_exec_cb(&a, imm_out_exec);
-        lv_anim_set_values(&a, 0, 1000); lv_anim_set_duration(&a, th_simple()?180:240); lv_anim_set_path_cb(&a, lv_anim_path_ease_in);
-        lv_anim_set_completed_cb(&a, imm_out_done); lv_anim_start(&a);
-        return;
-    }
-    if((th_disco_family() || th_null()) && screen_current() == SCR_NOWPLAYING){
+    int at_np = screen_current() == SCR_NOWPLAYING;
+    int return_home = (th_disco_family() || th_null()) && at_np;
+    if(return_home){
         /* The shared NP root uses Ring's layout. Keep it covered throughout
-         * the 240ms return slide; hiding/fading first exposes that layout. */
+         * the 240ms return slide; hiding/fading first exposes that layout.
+         * Leave NOWPLAYING immediately so input cannot stay on the old screen
+         * while the record lift and return slide run together. */
         lv_obj_set_style_opa(fsart, LV_OPA_COVER, 0);
         screen_home();
-        anim_fade(fsart, LV_OPA_COVER, LV_OPA_COVER, 300, fsart_hidden_cb);
-    } else anim_fade(fsart, LV_OPA_COVER, LV_OPA_TRANSP, 200, fsart_hidden_cb);
+    }
+    if((th_disco_family() || th_null() || th_zune()) && at_np && screen_get_anim() && imm_spin && !lv_obj_has_flag(imm_spin, LV_OBJ_FLAG_HIDDEN)){
+        lv_obj_set_style_opa(fsart, LV_OPA_COVER, 0);
+        anim_token_bind(&imm_out_tok, (lv_obj_t *)&imm_out_tag, imm_out_exec);
+        anim_token_start(&imm_out_tok, 0, 1000, th_simple()?180:240, ANIM_EASE_EXIT, imm_out_done, NULL);
+        return;
+    }
+    if(return_home)
+        anim_token_fade(&fsart_tok, fsart, LV_OPA_COVER, LV_OPA_COVER, 300, ANIM_EASE_STANDARD, fsart_hidden_cb, NULL);
+    else anim_token_fade(&fsart_tok, fsart, LV_OPA_COVER, LV_OPA_TRANSP, 200, ANIM_EASE_STANDARD, fsart_hidden_cb, NULL);
 }
 int ui_np_fsart_active(void){ return fsart_on; }
 /* Home reached from a screen opened over Immersive (Queue, Search, QS): Immersive ends quietly, its buffers go and
@@ -1588,7 +1595,7 @@ int ui_np_fsart_active(void){ return fsart_on; }
 void ui_np_fsart_drop(void){
     if(!fsart || !fsart_on) return;
     if(g_zi_dim){ zi_scrub(0, 0, 0); if(g_zi_ctl_on) zi_controls(0); }
-    imm_lyric_reset(); lv_anim_delete(&imm_in_tag, NULL); lv_anim_delete(&imm_out_tag, NULL); lv_anim_delete(fsart, NULL);
+    imm_lyric_reset(); anim_token_cancel(&imm_in_tok); anim_token_cancel(&imm_out_tok); anim_token_cancel(&fsart_tok);
     imm_control_reset(); imm_pull = imm_pull_live = 0; fsart_on = 0; imm_volume_input_restore();
     if(imm_timer){ lv_timer_delete(imm_timer); imm_timer = NULL; }
     imm_boost = 0; lv_obj_add_flag(fsart, LV_OBJ_FLAG_HIDDEN); imm_cold_release();
@@ -1619,7 +1626,7 @@ static void imm_control_sample(lv_point_t p){
     if(!imm_dragging){
         if(abs(delta)<30 && abs(p.x-imm_press.x)<8 && abs(p.y-imm_press.y)<8)return;
         if(!delta)return;
-        imm_dragging=1;imm_echo_until=0;lv_anim_delete(&imm_lyric_slide_tag,NULL);imm_lyric_slide(NULL,0);lv_anim_delete(&imm_in_tag,NULL);
+        imm_dragging=1;imm_echo_until=0;lv_anim_delete(&imm_lyric_slide_tag,NULL);imm_lyric_slide(NULL,0);anim_token_cancel(&imm_in_tok);
         int drawn=(imm_angle+imm_boost+3600)%3600;imm_angle=drawn;imm_boost=0;imm_in_set(1000);
         if(imm_timer)lv_timer_set_period(imm_timer,imm_frame_period);
     }
@@ -3517,8 +3524,9 @@ static void *art_worker(void *arg)
         pthread_mutex_unlock(&g_art_mu);
 
         char sharp_src[512]; copy_cstr(sharp_src,sizeof sharp_src,job.track);
-        int rc, decode_exit = -1, from_net = 0, noart = 0, fail_rc = 0, cache_primary = 0, cache_sharp = 0;                             /* from_net: the picture came from Online Album Art */
+        int rc, decode_exit = -1, from_net = 0, noart = 0, fail_rc = 0, cache_primary = 0, cache_sharp = 0, sharp_done = 0, sharp_generated = 0;   /* from_net: the picture came from Online Album Art */
         char fp0[24] = "";                                /* the cover's fingerprint (for the accent's freshness) */
+        unlink(job.sharp);
         if(job.is_clear) rc = -1;
         else if(artcache_get(job.track, job.out, job.tout, job.bout) == 0){ rc = 0;   /* cached -> fast copy, no decode */
                if(artcache_key(job.track, fp0, sizeof fp0) != 0) fp0[0] = 0; }
@@ -3527,7 +3535,16 @@ static void *art_worker(void *arg)
                /* Pass OUR captured token: if a skip supersedes this decode any time after the snapshot (it
                 * always bumps g_cancel_gen via art_cancel), the per-child gen check trips and no obsolete
                 * decode runs - closing the window between request-validation and the decode. */
-               rc = art_make_all_ex_gen(job.track, job.out, job.tout, job.bout, 1, my_gen);
+               /* One decode produces the cover/thumb/backdrop and the 364px sharp poster together. A warm
+                * sharp file skips that extra output; a sharp-only failure falls back to the plain decode. */
+               int sharp_hit = job.track[0] && artcache_get_sharp(job.track, job.sharp) == 0;
+               int combined_ok = 0;
+               rc = art_make_all_ex_gen_sharp(job.track, job.out, job.tout, job.bout, sharp_hit ? NULL : job.sharp, 1, my_gen);
+               if(rc == 0) combined_ok = !sharp_hit;
+               else if(rc != -2 && !sharp_hit) rc = art_make_all_ex_gen(job.track, job.out, job.tout, job.bout, 1, my_gen);
+               if(rc != 0 && sharp_hit){ unlink(job.sharp); sharp_hit = 0; }
+               if(rc == 0 && (combined_ok || sharp_hit)) sharp_done = 1;
+               if(rc == 0 && combined_ok) sharp_generated = 1;
                /* no cover of its own: a picture saved by Online Album Art (netart.c), decoded the same way */
                char np[300];
                if(rc != 0 && rc != -2 && job.online && netart_have(job.artist, job.album, job.title, np, sizeof np)){
@@ -3552,15 +3569,14 @@ static void *art_worker(void *arg)
                /* an online picture is never cached as the song's own cover: turning the setting off must drop it */
                cache_primary = rc == 0 && have_fp && !from_net && !noart; }
 
-        unlink(job.sharp);
         if(rc == 0 && !job.is_clear){
-            int hit = !from_net && !noart && artcache_get_sharp(job.track, job.sharp) == 0;
+            int hit = sharp_done || (!from_net && !noart && artcache_get_sharp(job.track, job.sharp) == 0);
             if(!hit){
                 pthread_mutex_lock(&g_decode_mu);
                 int sharp_rc = art_make_poster(sharp_src, job.sharp, my_gen);
                 pthread_mutex_unlock(&g_decode_mu);
                 cache_sharp = sharp_rc == 0 && !from_net && !noart && fp0[0];
-            }
+            } else if(sharp_generated) cache_sharp = !from_net && !noart && fp0[0];
         }
 
         /* Superseded requests never allocate large preparation buffers. */
@@ -4226,11 +4242,18 @@ static const lv_font_t *user_font_with_fallback(const lv_font_t *base, int size)
  * of the list text: Small one step down, Large one step up (titles and clocks keep their size, they don't use this) */
 const lv_font_t *ui_font_user(int size){
     if(th_null())return user_font_with_fallback(theme_font((theme_font_role_t)(THEME_FONT_USER_14+(size>=20?3:size>=18?2:size>=16?1:0))), size);
+    if(th_classic()){  /* Graphite: every list size in ChicagoFLF (Large reaches 22); theme_font applies the size step once */
+        int chain = size;
+        int fs = theme_font_size();
+        if(fs == 0 && chain > 14) chain -= 2;
+        else if(fs == 2 && chain < 20) chain += 2;
+        const lv_font_t *base = size >= 24 ? TF(UI_24) : size >= 22 ? TF(UI_22) :
+            theme_font((theme_font_role_t)(THEME_FONT_USER_14+(size>=20?3:size>=18?2:size>=16?1:0)));
+        return user_font_with_fallback(base, chain);
+    }
     int fs = theme_font_size();
     if(fs == 0 && size > 14) size -= 2;
     else if(fs == 2 && size < 20) size += 2;
-    if(th_classic())   /* Graphite: every list size in ChicagoFLF (Large reaches 22) */
-        return user_font_with_fallback(size >= 24 ? TF(UI_24) : size >= 22 ? TF(UI_22) : theme_font((theme_font_role_t)(THEME_FONT_USER_14+(size>=20?3:size>=18?2:size>=16?1:0))), size);
     return ui_font_cjk(size);
 }
 
@@ -5288,6 +5311,8 @@ void ui_show_volume(int vol)
     }
     if(th_braun2()) vol2_gain_paint();             /* gain may have changed in Settings or QS */
     if(th_zune() && !g_zvol_cap) zvol_build();
+    if(g_vol_arc) ui_touch_min_arc(g_vol_arc, UI_TOUCH_MIN);
+    if(g_cvol_bar) ui_touch_min_rect(g_cvol_bar, UI_TOUCH_MIN);
     int zvol_opening=th_zune()&&lv_obj_has_flag(g_vol_panel,LV_OBJ_FLAG_HIDDEN);
     if(th_zune()){zvol_paint();lv_obj_set_style_bg_color(g_zvol_mark,ui_current_accent(),0);}
     if(!th_braun_family() && !th_classic()){ lv_color_t acc = ui_current_accent();       /* follow an accent change (Braun: always orange) */

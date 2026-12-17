@@ -162,6 +162,7 @@ static void tick(lv_timer_t *t){
     (void)t;
     if(screen_current() != SCR_RUNNER){ if(g_state == RN_RUN){ save_best(); g_state = RN_READY; g_duck = 0; lv_label_set_text(g_msg, "Paused - tap to go on");
                                         lv_obj_remove_flag(g_msg, LV_OBJ_FLAG_HIDDEN); } run_timer(0); return; }
+    if(ui_display_is_off()){ run_timer(0); return; }
     uint32_t now = lv_tick_get(); float dt = (now - g_last) / 1000.0f; g_last = now;
     if(g_state != RN_RUN){ run_timer(0); return; }
     if(dt > 0.05f) dt = 0.05f;
@@ -260,6 +261,12 @@ void runner_create(lv_obj_t *root){
     lv_obj_add_event_cb(root, touch_cb, LV_EVENT_PRESS_LOST, NULL);
     g_state = RN_READY; reset(); runner_open_text();
     if(!g_tick){ g_tick = lv_timer_create(tick, 20, NULL); run_timer(0); }
+}
+void runner_display_wake(void){
+    if(screen_current() == SCR_RUNNER && g_state == RN_RUN && g_tick && lv_timer_get_paused(g_tick)){
+        g_last = lv_tick_get();
+        lv_timer_resume(g_tick);
+    }
 }
 /* the landing page's Play: a fresh run, waiting for the first touch */
 void runner_open(void){

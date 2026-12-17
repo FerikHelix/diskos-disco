@@ -15,7 +15,10 @@ diskOS can brick real hardware. These rules keep contributions safe and legally 
 
 ## Licensing
 
-- `ui/` is **GPL-3.0-or-later**; everything else is **MIT**. Contributions take the license of the files they touch.
+- diskOS is free software under the **GNU GPL v3.0 or later**: `ui/`, `diskos_installer/`, build scripts,
+  tests and docs are all **GPL-3.0-or-later**. Bundled third-party components keep their own licenses
+  (see [`NOTICE.md`](NOTICE.md)). Contributions take the license of the files they touch; earlier MIT
+  releases remain available under [`licenses/MIT-diskos-pre-native-windows.txt`](licenses/MIT-diskos-pre-native-windows.txt).
   Sign off commits (`git commit -s`, DCO).
 - Never upload FiiO firmware, stock rootfs or generated `diskos_*.bin` images. Building locally is fine;
   redistributing isn't.

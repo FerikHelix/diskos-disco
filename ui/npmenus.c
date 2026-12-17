@@ -1,4 +1,5 @@
 #include "simple_theme.h"
+#include "power_sched.h"
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright (C) 2026 diskOS contributors */
 #include "screens.h"
@@ -320,7 +321,8 @@ static void zs_paint(void){
     zs_stops(b, sizeof b, run ? secs : g_zs_min * 60, run ? "minutes left" : "minutes"); lv_label_set_text(g_zs_sub, b);
     if(!run) zs_then_paint();
 }
-static void zs_tick(lv_timer_t *t){ (void)t; if(g_zs_arc && screen_current() == SCR_NPMENU && !g_zs_drag) zs_paint(); }
+static int npmenu_want(void *ctx){(void)ctx;return screen_current()==SCR_NPMENU;}
+static void zs_tick(lv_timer_t *t){ (void)t; if(g_zs_arc && screen_current() == SCR_NPMENU && !g_zs_drag && !ui_display_is_off()) zs_paint(); }
 static void zs_set_from(lv_point_t p){
     double a = atan2((double)(p.y - 180), (double)(p.x - 180)) * 57.2957795 + 90.0;
     while(a < 0) a += 360.0; while(a >= 360.0) a -= 360.0;
@@ -398,7 +400,7 @@ static void zune_sleep(lv_obj_t *box){
     g_zs_go = zs_text(box, "start", TF(UI_16), TC(ACCENT_PRIMARY), 264, zs_start_cb, NULL, "npmenu.zune.sleep.start");
     g_zs_plus = zs_text(box, "+15 min", TF(UI_16), TC(ACCENT_PRIMARY), 224, zs_plus_cb, NULL, "npmenu.zune.sleep.plus");
     g_zs_cancel = zs_text(box, "cancel timer", TF(UI_14), TC(TEXT_MUTED), 256, zs_cancel_cb, NULL, "npmenu.zune.sleep.cancel");
-    g_zs_tm = lv_timer_create(zs_tick, 1000, NULL);
+    if(!g_zs_tm){ g_zs_tm = lv_timer_create(zs_tick, 1000, NULL); ui_power_watch(g_zs_tm, npmenu_want, NULL); }
     zs_paint();
 }
 enum { ZA_FAV, ZA_ALBUM, ZA_ARTIST, ZA_PLAYLIST, ZA_QUEUE, ZA_MODE, ZA_LYRICS, ZA_INFO, ZA_SLEEP, ZA_EQ, ZA_TAGS, ZA_N };

@@ -1,5 +1,5 @@
-# SPDX-License-Identifier: MIT
-# Copyright (c) 2026 diskOS contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 diskOS contributors
 """The build-time OTA option: default OFF, --no-ota is absolute, --ota-key bakes the given public key."""
 import base64
 import os

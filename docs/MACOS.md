@@ -6,9 +6,10 @@ There's no Mac app yet, so this is a command-line install. It's based on
 [b0hemia's diskOS 1.2.0 install notes](https://github.com/b0hemia/diskos/tree/v1.2.0#install) and hasn't been tested
 on a real Mac yet.
 
-You need a Mac, a USB data cable, FiiO's unmodified **V2.57 firmware ZIP** and about 30 minutes. Install over stock
-V2.57, not over upstream diskOS or another build. Run everything as your normal user, **without sudo**. Disco is a
-hobby project, provided as-is: back up your music first.
+You need a Mac, a USB data cable, an internet connection for the first install and about 30 minutes. The installer
+downloads and verifies FiiO's unmodified **V2.57 firmware ZIP** automatically; to install offline, download that ZIP
+yourself and pass it with `--firmware`. Install over stock V2.57, not over upstream diskOS or another build. Run
+everything as your normal user, **without sudo**. Disco is a hobby project, provided as-is: back up your music first.
 
 ## 1. Source and Python
 
@@ -72,16 +73,21 @@ accessory if macOS asks.
 
 ```sh
 ./diskos-installer install \
-  --firmware ~/Downloads/SNOWSKY_DISC_update_20260909_v257.zip \
   --variant public \
   --ui payload/mq_ui \
   --ota-key payload/diskos-root.pub.pem
 shasum -a 256 payload/diskos-root.pub.pem      # must match the key fingerprint in the summary before you confirm
 ```
 
+The installer downloads FiiO's official V2.57 ZIP, checks its exact size and SHA-256, and saves the verified copy in
+its cache for next time. For an offline install, add
+`--firmware ~/Downloads/SNOWSKY_DISC_update_20260909_v257.zip`. If the network, TLS/proxy or disk check fails, the
+coded `E16x` message points at the fix; see [Firmware download problems](../README.md#firmware-download-problems).
+`./diskos-installer remove` deletes the cached firmware without touching your own files.
+
 Wait until flashing and verification finish. `public` keeps USB storage working. Prefer a window?
-`./diskos-installer gui` does the same: choose Public, the firmware ZIP, `payload/mq_ui` as the custom UI, and your
-public key.
+`./diskos-installer gui` does the same: choose Public, keep the automatic V2.57 download (or choose a local firmware
+ZIP), `payload/mq_ui` as the custom UI, and your public key.
 
 ## After installing
 

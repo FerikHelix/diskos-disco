@@ -18,16 +18,14 @@ assert (root/'payload/mq_ui').stat().st_size==meta['binary']['bytes']
 outputs=[]
 for name in ['mq_ui','mq_ui.build.json']:
     shutil.copy2(root/'payload'/name,out/name);outputs.append(out/name)
-# Windows app (built by the release workflow: windows/build.sh and windows/wsl/build-env.sh). The name has no version, so
-# https://github.com/zmd22/diskos-disco/releases/latest/download/diskOS-Disco-for-Windows.zip always gets the newest.
-win=root/'windows'/'out'
-if (win/'diskOS-Disco.exe').is_file() and (win/'diskos-wsl.tar.gz').is_file():
+# Native Windows ZIP (built on a Windows 11 x64 host by build/build-windows.ps1).
+# The name has no version, so releases/latest/download/diskOS-Disco-for-Windows.zip
+# gets the newest qualified build when one has been placed in build/dist/windows/.
+win_zips=sorted((root/'build/dist/windows').glob('*/diskOS-Disco-for-Windows.zip'),
+                key=lambda p: p.stat().st_mtime) if (root/'build/dist/windows').is_dir() else []
+if win_zips:
     wz=out/'diskOS-Disco-for-Windows.zip'
-    with zipfile.ZipFile(wz,'w',zipfile.ZIP_DEFLATED) as z:
-        z.write(win/'diskOS-Disco.exe','diskOS-Disco.exe')
-        z.write(win/'diskos-wsl.tar.gz','diskos-wsl.tar.gz',compress_type=zipfile.ZIP_STORED)   # already compressed
-        z.write(root/'docs'/'WINDOWS.md','README.md')
-        for name in ['LICENSE','NOTICE.md']:z.write(root/name,name)
+    shutil.copy2(win_zips[-1],wz)
     outputs.append(wz)
 complete=out/f'diskos-disco-{version}-complete.zip'
 with zipfile.ZipFile(complete,'w',zipfile.ZIP_DEFLATED) as z:
@@ -52,9 +50,13 @@ with zipfile.ZipFile(complete,'w',zipfile.ZIP_DEFLATED) as z:
         document(root/'docs'/name,'docs/'+name)
     z.write(root/'LICENSE','LICENSE')
     document(root/'NOTICE.md','NOTICE.md')
+    document(root/'build/WINDOWS_FROZEN_DEPENDENCIES.md','build/WINDOWS_FROZEN_DEPENDENCIES.md')
     document(root/'corresponding-source/README.md','corresponding-source/README.md')
     for license_file in sorted((root/'licenses').rglob('*')):
-        if license_file.is_file():z.write(license_file,license_file.relative_to(root).as_posix())
+        if not license_file.is_file(): continue
+        rel=license_file.relative_to(root).as_posix()
+        if rel == 'licenses/README.md': document(license_file, rel)
+        else: z.write(license_file, rel)
 # Validate archive-local Markdown links before publishing any checksum manifests.
 with zipfile.ZipFile(complete) as z:
     names=set(z.namelist())

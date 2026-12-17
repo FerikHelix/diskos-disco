@@ -14,6 +14,10 @@ int art_make_all_ex(const char *track, const char *cover_bmp,
  * skip landing between request-validation and here still supersedes this decode. */
 int art_make_all_ex_gen(const char *track, const char *cover_bmp,
                     const char *thumb_bmp, const char *backdrop_bmp, int cancellable, unsigned gen0);
+/* Same, plus the 364x364 sharp poster written from the SAME decode (no second decode of the track). */
+int art_make_all_ex_gen_sharp(const char *track, const char *cover_bmp,
+                    const char *thumb_bmp, const char *backdrop_bmp, const char *sharp_out,
+                    int cancellable, unsigned gen0);
 /* Current cancel generation, for capturing a token to pass to art_make_all_ex_gen. */
 unsigned art_cancel_gen(void);
 /* Kill the in-flight cancellable (live) decode, if any. */

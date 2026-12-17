@@ -2,6 +2,7 @@
 /* Classic: a monochrome-LCD list theme in ChicagoFLF. Title bar (play state or back, title, battery) over one rule;
  * menus are a fixed column whose pressed row inverts to ink with backlight text. home.c forwards here when th_classic(). */
 #include "classic.h"
+#include "power_sched.h"
 #include "screens.h"
 #include "ipc.h"
 #include "theme.h"
@@ -300,9 +301,10 @@ static uint32_t g_seed = 0x2545F491u;
 static int g_level[CL_BARS];
 static uint32_t rnd(void){ g_seed ^= g_seed << 13; g_seed ^= g_seed >> 17; g_seed ^= g_seed << 5; return g_seed; }
 /* ~8 fps while Now Playing is in front and playing; frozen otherwise (decoration: the player's audio is not tapped) */
+static int bars_want(void *ctx){(void)ctx;return screen_current()==SCR_NOWPLAYING;}
 static void bars_tick(lv_timer_t *t){
     (void)t;
-    if(screen_current() != SCR_NOWPLAYING) return;
+    if(screen_current() != SCR_NOWPLAYING || ui_display_is_off()) return;
     int playing = ui_is_playing();
     if(g_np_state) lv_label_set_text(g_np_state, playing ? LV_SYMBOL_PLAY : LV_SYMBOL_PAUSE);
     if(!playing || !bars_on()) return;
@@ -346,7 +348,7 @@ void classic_np_chrome(lv_obj_t *scr){
     lv_obj_set_width(g_np_fmt, CL_FMT_W); lv_label_set_long_mode(g_np_fmt, LV_LABEL_LONG_CLIP);
     lv_obj_set_pos(g_np_fmt, 180 - CL_FMT_W / 2, 194);
     classic_np_bars_apply();
-    if(!g_bars_t) g_bars_t = lv_timer_create(bars_tick, 120, NULL);
+    if(!g_bars_t){ g_bars_t = lv_timer_create(bars_tick, 120, NULL); ui_power_watch(g_bars_t, bars_want, NULL); }
 }
 /* Spectrum bars toggle: the bars, or the track's format in their place */
 void classic_np_bars_apply(void){
@@ -386,6 +388,9 @@ void classic_np_num(const char *num){
 
 /* ---- lock screen: battery, big clock, date, a rule, the track and its progress, "tap to wake" ---- */
 static lv_obj_t *g_sv_clock, *g_sv_date, *g_sv_title, *g_sv_artist, *g_sv_state, *g_sv_bar;
+static lv_timer_t *g_csaver_t;
+static void csaver_tick(lv_timer_t *t);
+static int csaver_want(void *ctx){ (void)ctx; return screen_current() == SCR_SAVER; }
 static lv_obj_t *sv_label(lv_obj_t *root, const lv_font_t *f, lv_color_t c, int y, int w){
     lv_obj_t *l = lv_label_create(root); kit_keep(l); lv_label_set_text(l, "");
     lv_obj_set_style_text_font(l, f, 0); lv_obj_set_style_text_color(l, c, 0);
@@ -419,6 +424,7 @@ void csaver_create(lv_obj_t *root){
     sv_label(root, TF(UI_14), TC(TEXT_MUTED), 300, 200);
     lv_label_set_text(lv_obj_get_child(root, -1), "tap to wake");
     csaver_set_track(NULL, NULL);
+    if(!g_csaver_t){ g_csaver_t = lv_timer_create(csaver_tick, 1000, NULL); ui_power_watch(g_csaver_t, csaver_want, NULL); }
 }
 static void sv_progress(void){
     if(!g_sv_bar) return;
@@ -428,6 +434,7 @@ static void sv_progress(void){
     if(on) lv_obj_remove_flag(g_sv_bar, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(g_sv_bar, LV_OBJ_FLAG_HIDDEN);
     if(g_sv_state) lv_label_set_text(g_sv_state, on ? (playing ? LV_SYMBOL_PLAY : LV_SYMBOL_PAUSE) : "");
 }
+static void csaver_tick(lv_timer_t *t){ (void)t; if(screen_current() == SCR_SAVER && !ui_display_is_off()) sv_progress(); }
 void csaver_set_clock(const char *t, const char *date){
     if(g_sv_clock) lv_label_set_text(g_sv_clock, t ? t : "--:--");
     if(g_sv_date) lv_label_set_text(g_sv_date, date ? date : "");

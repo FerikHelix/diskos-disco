@@ -82,6 +82,14 @@ static const lv_font_t *step_font(int s){ return s == 0 ? TF(UI_46) : s == 1 ? T
 /* the bezel's left edge at screen y, plus the inset */
 static int edge_x(int y){return zune_curve_inset(y-180,1)+ZH_INSET;}
 
+static int zfit_box(int x, int top, int w, int h){
+    int xs[2] = { x, x + w }, ys[2] = { top, top + h };
+    for(int i = 0; i < 2; i++) for(int j = 0; j < 2; j++){
+        int dx = xs[i] - 180, dy = ys[j] - 180;
+        if(dx * dx + dy * dy > 176 * 176) return 0;
+    }
+    return 1;
+}
 static void dial_layout(void){
     if(!g_dial) return;
     lv_area_t da; lv_obj_get_coords(g_dial, &da);
@@ -90,9 +98,18 @@ static void dial_layout(void){
         int yc = (a.y1 + a.y2) / 2 - da.y1;                        /* row centre on screen */
         int d = abs(yc - ZH_FOCUS);
         if(d > 200 || yc < 38){ zg_hide(g_lbl[i], 1); zg_hide(g_sub[i], 1); continue; }   /* clear of the status line: the loop puts rows up there now */
-        zg_hide(g_lbl[i], 0);
         int s = d < ZH_PITCH / 2 ? 0 : d < ZH_PITCH * 3 / 2 ? 1 : 2;
         if(s != g_size[i]){ g_size[i] = s; lv_obj_set_style_text_font(g_lbl[i], step_font(s), 0); }
+        const lv_font_t *lf = step_font(s);
+        const char *lt = lv_label_get_text(g_lbl[i]);
+        int tw = lv_text_get_width(lt ? lt : "", lt ? strlen(lt) : 0, lf, lv_obj_get_style_text_letter_space(g_lbl[i], 0));
+        int lh = lv_font_get_line_height(lf);
+        int x0 = edge_x(yc);
+        int has_sub0 = g_sub[i] && lv_label_get_text(g_sub[i])[0];
+        int off0 = has_sub0 ? (i % ZN == NP_IDX ? -12 : -8) : 0;
+        int boxh = lh + (has_sub0 ? lv_font_get_line_height(i % ZN == NP_IDX ? np_sub_font() : small_font()) + 2 : 0);
+        if(!zfit_box(x0, yc + off0 - lh / 2, tw > 0 ? tw : 8, boxh)){ zg_hide(g_lbl[i], 1); zg_hide(g_sub[i], 1); continue; }
+        zg_hide(g_lbl[i], 0);
         float o = 1.0f - (float)d / ZH_PITCH * 0.4f; if(o < 0.45f)o=0.45f;
         lv_opa_t opa = (lv_opa_t)(o * 255);
         zg_opa(g_lbl[i], opa);

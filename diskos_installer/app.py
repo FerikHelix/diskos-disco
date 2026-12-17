@@ -1,12 +1,17 @@
-# SPDX-License-Identifier: MIT
-# Copyright (c) 2026 diskOS contributors
-"""diskOS Disco! for Linux - the graphical installer (the Windows app's pages, without a console).
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 diskOS contributors
+"""diskOS Disco! installer GUI (Tkinter) for Linux, macOS and Windows.
 
-Tabs, each usable on its own at any time:
+Linux/macOS tabs, each usable on its own at any time:
   Check    - what this PC needs (USB access for flashing, tools, installer files), with one-click fixes
   Install  - firmware .zip + interface + update keys (new or existing) -> flash
   Update   - an mq_ui + your keys -> signed diskos-update folder on the Disc's SD card (or a folder to copy by hand)
   Restore  - back to FiiO's stock firmware
+
+Windows uses one native install flow with detected defaults (official FiiO V2.57
+firmware downloaded and verified automatically, bundled interface, keys and
+WinUSB driver setup) and an Advanced area for firmware version/local ZIP,
+custom mq_ui, keys, SD updates and restore.
 
 Threading as before: all Tk work on the main thread; one worker thread runs the engine and reports through a
 queue; a blocking confirm gate before anything is written to the Disc; the window can't close while flashing.
@@ -26,7 +31,8 @@ import threading
 import time
 import zlib
 
-from diskos_installer import __version__, bundle, owner, platform_probe, service, state
+from diskos_installer import (__version__, bundle, firmware_catalogue, owner,
+                              platform_probe, service, state, windows_usb)
 from diskos_installer.reporter import QueueReporter
 
 # ---- theme (the Windows app's palette) -------------------------------------------------------------------------------
@@ -36,8 +42,11 @@ PINK, ORANGE, YELLOW, GREEN = "#ff5aa0", "#ffb45a", "#fff06a", "#62f28c"
 CYAN, BLUE, VIOLET, RED = "#4ad8ff", "#6a8cff", "#b36bff", "#ff6070"
 IRI = [PINK, ORANGE, YELLOW, GREEN, CYAN, BLUE, VIOLET, PINK]
 APP = "diskOS Disco!"
-WELCOME_SEEN = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "diskos-disco",
-                            "welcome-seen")
+if sys.platform == "win32":
+    WELCOME_SEEN = os.path.join(state._state_base(), "welcome-seen")
+else:
+    WELCOME_SEEN = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"),
+                                "diskos-disco", "welcome-seen")
 UDEV_RULE = "70-diskos-maskrom.rules"
 
 
@@ -236,8 +245,9 @@ class Pill:
 
 # ---- the app ---------------------------------------------------------------------------------------------------------
 TABS = (("check", "Check"), ("install", "Install"), ("update", "Update"), ("restore", "Restore"))
+WINDOWS_TABS = (("install", "Install"),)
 TAB_TITLES = {"check": "Check this PC", "install": "Install on your Disc", "update": "Update from the SD card",
-              "restore": "Back to stock"}
+              "restore": "Back to stock", "install_windows": "Install diskOS Disco! on your Disc"}
 
 
 class App:
@@ -245,6 +255,13 @@ class App:
         import tkinter as tk
         import tkinter.font as tkfont
         self.tk, self.root = tk, root
+        self.host_os = platform_probe.host()[0]
+        self.is_windows = self.host_os == "windows"
+        self.platform_name = {"windows": "Windows", "macos": "macOS"}.get(self.host_os, "Linux")
+        self.tabs = WINDOWS_TABS if self.is_windows else TABS
+        self.tab_titles = dict(TAB_TITLES)
+        if self.is_windows:
+            self.tab_titles["install"] = TAB_TITLES["install_windows"]
         self.img = Images(tk)
         self.q = queue.Queue()
         self.reporter = QueueReporter(self.q)
@@ -254,8 +271,14 @@ class App:
         self.t0 = None
         self.mode = ""
         self.keys_made = None
+        self.advanced_visible = False
+        self._win_ready_cache = (None, 0.0, None)
         self._confirm_event = threading.Event()
         self._confirm_result = False
+        self.cancel_event = threading.Event()
+        self.cancel_btn = None
+        self.fw_version = tk.StringVar(value=self._fw_label(firmware_catalogue.DEFAULT_VERSION))
+        self.rs_fw_version = tk.StringVar(value=self._fw_label(firmware_catalogue.DEFAULT_VERSION))
 
         fam = next((f for f in ("Inter", "Inter Display", "Noto Sans", "Cantarell", "DejaVu Sans")
                     if f in tkfont.families(root)), "TkDefaultFont")
@@ -266,7 +289,7 @@ class App:
         self.f_btn, self.f_tab, self.f_tab_on, self.f_page = F(17, "bold"), F(17), F(17, "bold"), F(22)
         self.f_mono = tkfont.Font(root=root, family=mono, size=-15)
 
-        root.title(APP + " for Linux")
+        root.title(APP + " for " + self.platform_name)
         root.configure(bg=BG)
         root.geometry("1080x1060")
         root.minsize(1000, 960)
@@ -294,14 +317,20 @@ class App:
         self.page_title = tk.Label(self.body, text="", bg=BG, fg=TEXT, font=self.f_page, anchor="w")
         self.page_title.pack(fill="x", pady=(14, 0))
         self.pages = {}
-        for key, _ in TABS:
+        for key, _ in self.tabs:
             self.pages[key] = tk.Frame(self.body, bg=BG)
-        self._page_check()
-        self._page_install()
-        self._page_update()
-        self._page_restore()
+        if self.is_windows:
+            self._page_install_windows()
+        else:
+            self._page_check()
+            self._page_install()
+            self._page_update()
+            self._page_restore()
         self._footer()
-        self.show("check" if not self._checks_ok_quick() else "install")
+        if self.is_windows:
+            self.show("install")
+        else:
+            self.show("check" if not self._checks_ok_quick() else "install")
         root.after(80, self._drain)
         if not os.path.exists(WELCOME_SEEN):
             root.after(300, self._welcome)
@@ -341,22 +370,22 @@ class App:
             t = head.create_text(124, 28, anchor="nw", text="diskOS Disco", font=self.f_title, fill=TEXT)
             x2, y2 = head.bbox(t)[2], head.bbox(t)[3]
             head.create_text(x2, 28, anchor="nw", text="!", font=self.f_title, fill=YELLOW)
-            head.create_text(125, y2 + 1, anchor="nw", text="for Linux", font=self.f_s, fill=MUTED)
+            head.create_text(125, y2 + 1, anchor="nw", text="for " + self.platform_name, font=self.f_s, fill=MUTED)
             about = head.create_text(w - 34, 30, anchor="ne", text="About", font=self.f_b, fill=MUTED)
             head.tag_bind(about, "<Button-1>", lambda e: self._about())
             head.tag_bind(about, "<Enter>", lambda e: head.itemconfigure(about, fill=TEXT))
             head.tag_bind(about, "<Leave>", lambda e: head.itemconfigure(about, fill=MUTED))
             # tabs: pills, the current one lit with its own iridescent dot
             x = 32
-            for i, (key, name) in enumerate(TABS):
-                on = key == self.current
+            for i, (key, name) in enumerate(self.tabs):
+                on = key == getattr(self, "current", "install")
                 f = self.f_tab_on if on else self.f_tab
                 tw = f.measure(name) + 54
                 img = self.img.get(("pill", tw, 44, "tab-on" if on else "tab"),
                                    lambda tw=tw, on=on: pill_png(tw, 44, "tab-on" if on else "tab"))
                 bgi = head.create_image(x, 120, anchor="nw", image=img)
                 dot = head.create_oval(x + 18, 138, x + 26, 146, outline="",
-                                       fill=_hex(iri_at(i / len(TABS))) if on else FAINT)
+                                       fill=_hex(iri_at(i / len(self.tabs))) if on else FAINT)
                 lab = head.create_text(x + 35, 142, anchor="w", text=name, font=f, fill=TEXT if on else MUTED)
                 for item in (bgi, dot, lab):
                     head.tag_bind(item, "<Button-1>", lambda e, k=key: self.show(k))
@@ -441,6 +470,29 @@ class App:
         Pill(self, bar, "Check again", self.run_checks).pack(side="right")
 
     def _check_results(self):
+        if self.is_windows:
+            res = {}
+            kind, text, need_setup = self._windows_device_info()
+            if kind == "ok":
+                res["usb"] = ("ok", text, None)
+            elif need_setup:
+                res["usb"] = ("warn", text, "Set up USB driver")
+            else:
+                res["usb"] = (kind if kind in ("bad", "warn") else "warn", text, None)
+            fix = []
+            if not (bundle.native("mksquashfs", required=False)
+                    and bundle.native("unsquashfs", required=False)):
+                fix.append("Windows squashfs tools are missing from _internal/vendor/windows-x86_64; "
+                           "extract the complete installer ZIP again.")
+            if not bundle.native("usbboot", required=False):
+                fix.append("usbboot.exe is missing; extract the complete installer ZIP again.")
+            res["tools"] = ("ok", "Found.", None) if not fix else ("bad", " ".join(fix), None)
+            res["openssl"] = (("ok", "Found.", None) if shutil.which("openssl") else
+                              ("warn", "Not found; only the optional shell signing helpers need it.", None))
+            miss = [n for n in ("mq_ui", "S97diskos_install") if not bundle.data(n, required=False)]
+            res["files"] = (("ok", "Complete (interface " + self._builtin_version() + ").", None) if not miss else
+                            ("bad", "Missing: " + ", ".join(miss) + ". Download the installer again.", None))
+            return res
         res = {}
         acc, detail = platform_probe.maskrom_access()
         rule = any(os.path.exists(os.path.join(d, UDEV_RULE)) for d in ("/etc/udev/rules.d", "/usr/lib/udev/rules.d",
@@ -517,19 +569,116 @@ class App:
         threading.Thread(target=work, daemon=True).start()
 
     # ---- Install -------------------------------------------------------------------------------------------------------
-    def _page_install(self):
-        tk, p = self.tk, self.pages["install"]
-        _, self.fw_st, _ = self._step(p, 1, "Firmware", "Choose…", self._pick_fw)
-        f, self.ui_st, self.ui_pick = self._step(p, 2, "Interface", "Choose…", self._pick_ui)
+    @staticmethod
+    def _fw_label(version):
+        return f"{firmware_catalogue.CATALOGUE[version].name} ({version})"
+
+    def _fw_values(self):
+        # V2.57 first (default), then the other supported versions.
+        order = sorted(firmware_catalogue.CATALOGUE,
+                       key=lambda v: (v != firmware_catalogue.DEFAULT_VERSION, -int(v)))
+        return [self._fw_label(v) for v in order]
+
+    def _selected_version(self, var):
+        text = var.get()
+        for v in firmware_catalogue.CATALOGUE:
+            if text == self._fw_label(v):
+                return v
+        return firmware_catalogue.DEFAULT_VERSION
+
+    def _install_choices(self, parent):
+        tk = self.tk
+        f, self.fw_st, _ = self._step(parent, 1, "Firmware", "Choose…", self._pick_fw)
+        from tkinter import ttk
+        row = tk.Frame(f, bg=BG)
+        row.grid(row=1, column=0, sticky="w", pady=(5, 0))
+        tk.Label(row, text="Or download from FiiO:", bg=BG, fg=MUTED, font=self.f_s).pack(side="left")
+        self.fw_ver_box = ttk.Combobox(row, textvariable=self.fw_version, state="readonly",
+                                       style="Dark.TCombobox", width=18, font=self.f_b,
+                                       values=self._fw_values())
+        self.fw_ver_box.pack(side="left", padx=(8, 0))
+        self.fw_ver_box.bind("<<ComboboxSelected>>", lambda e: self._refresh())
+        f, self.ui_st, self.ui_pick = self._step(parent, 2, "Interface", "Choose…", self._pick_ui)
         rr = tk.Frame(f, bg=BG); rr.grid(row=1, column=0, sticky="w", pady=(4, 0))
         self._radio(rr, "Built into this installer", self.ui_builtin, True, self._refresh).pack(anchor="w")
         self._radio(rr, "An mq_ui file on this PC", self.ui_builtin, False, self._refresh).pack(anchor="w")
-        f, self.keys_st, self.keys_pick = self._step(p, 3, "Update keys", "Choose…", self._pick_keys)
+        f, self.keys_st, self.keys_pick = self._step(parent, 3, "Update keys", "Choose…", self._pick_keys)
         rr = tk.Frame(f, bg=BG); rr.grid(row=1, column=0, sticky="w", pady=(4, 0))
         self._radio(rr, "Create new update keys (first install)", self.keys_new, True, self._refresh).pack(anchor="w")
         self._radio(rr, "Use my existing keys folder", self.keys_new, False, self._refresh).pack(anchor="w")
+
+    def _page_install(self):
+        tk, p = self.tk, self.pages["install"]
+        self._install_choices(p)
         _, self.dev_st, _ = self._step(p, 4, "Connect the Disc", "Look again", self._refresh_device)
         self.install_btn = self._action_row(p, "Install", self.do_install)
+
+    def _page_install_windows(self):
+        """Native Windows single flow: one primary action + collapsible Advanced area."""
+        tk, p = self.tk, self.pages["install"]
+        self._intro(p, "Install diskOS Disco! on the Disc. The default action downloads and verifies FiiO's "
+                       "official V2.57 firmware, uses the bundled interface and safely flashes over USB. "
+                       "Windows may ask for administrator approval once to bind its built-in WinUSB driver.")
+        self.win_host_st = tk.Label(p, text="", bg=BG, fg=MUTED, font=self.f_b, anchor="w", justify="left",
+                                    wraplength=980)
+        self.win_host_st.pack(fill="x", pady=(8, 0))
+        _, self.dev_st, _ = self._step(p, 1, "Connect the Disc", "Look again", self._refresh_device)
+        self.driver_btn = Pill(self, p, "Set up USB driver", self.do_setup_driver, width=220)
+        self.win_summary = tk.Label(p, text="", bg=BG, fg=TEXT, font=self.f_h, anchor="w", justify="left",
+                                    wraplength=980)
+        self.win_summary.pack(fill="x", pady=(16, 0))
+        self.install_btn = self._action_row(p, "Install diskOS Disco!", self.do_install)
+        row = tk.Frame(p, bg=BG)
+        row.pack(fill="x", pady=(14, 0))
+        self.adv_btn = Pill(self, row, "Advanced options", self._toggle_advanced, width=220)
+        self.adv_btn.pack(side="left")
+        self.advanced = tk.Frame(p, bg=BG)
+        self._install_choices(self.advanced)
+        self._page_update(self.advanced)
+        self._page_restore(self.advanced)
+
+    def _toggle_advanced(self):
+        if self.busy:
+            return
+        self.advanced_visible = not getattr(self, "advanced_visible", False)
+        if self.advanced_visible:
+            self.advanced.pack(fill="x", pady=(14, 0))
+            self.adv_btn.set(text="Hide advanced options")
+            if self.is_windows:
+                self._find_cards()
+        else:
+            self.advanced.pack_forget()
+            self.adv_btn.set(text="Advanced options")
+        self._refresh()
+
+    def _show_driver_button(self, visible):
+        if not hasattr(self, "driver_btn"):
+            return
+        if visible:
+            if not self.driver_btn.cv.winfo_manager():
+                self.driver_btn.pack(anchor="w", pady=(8, 0), before=self.win_summary)
+        else:
+            self.driver_btn.cv.pack_forget()
+
+    def do_setup_driver(self):
+        if self.busy:
+            return
+        self.mode = "driver"
+        def job():
+            def report(text):
+                self.reporter.status(text)
+                self.reporter.log(text)
+
+            def confirm():
+                return self._worker_confirm({
+                    "action": "setup-driver",
+                    "consequence": "Windows will ask for administrator approval to bind its built-in WinUSB "
+                                   "driver to this exact Disc. No flash starts during driver setup.",
+                    "duration": "a few seconds after approval",
+                    "requires": "Administrator approval and a connected mask-ROM Disc",
+                })
+            return windows_usb.setup_driver(report, confirm)
+        self._start("Setting up the Windows USB driver…", job)
 
     def _builtin_version(self):
         meta = bundle.data("mq_ui.build.json", required=False)
@@ -565,26 +714,72 @@ class App:
             self.keys_new.set(False)
             self._refresh()
 
-    def _device_state(self):
+    def _device_info(self):
+        """(kind, text, need_driver_setup) for the connected Disc."""
+        if self.is_windows:
+            return self._windows_device_info()
         n = platform_probe.maskrom_count()
         if n == 1:
             acc, _ = platform_probe.maskrom_access()
             if acc == "denied":
-                return "bad", "Disc found, but this user can't open it. Allow USB access on the Check tab."
-            return "ok", "Disc connected and ready."
+                return "bad", "Disc found, but this user can't open it. Allow USB access on the Check tab.", False
+            return "ok", "Disc connected and ready.", False
         if n > 1:
-            return "bad", "More than one device in flash mode. Connect only the Disc."
+            return "bad", "More than one device in flash mode. Connect only the Disc.", False
         if n < 0:
-            return "warn", "Can't see USB devices (no pyusb or lsusb). Run ./install.sh once."
-        return "muted", "Power the Disc off, hold Volume Down and plug in USB. It's found automatically."
+            return "warn", "Can't see USB devices (no pyusb or lsusb). Run ./install.sh once.", False
+        return "muted", "Power the Disc off, hold Volume Down and plug in USB. It's found automatically.", False
+
+    def _device_state(self):
+        kind, text, _ = self._device_info()
+        return kind, text
+
+    def _windows_device_info(self):
+        from diskos_installer.errors import DiskOSError
+        try:
+            inv = windows_usb.driver_inventory()
+        except DiskOSError as e:
+            return "warn", str(e), False
+        except Exception as e:
+            return "warn", f"Could not read Windows USB driver state: {e}", False
+        state = inv.get("state")
+        desc = windows_usb.driver_description(inv)
+        if state in ("absent", "phantom"):
+            return ("muted", "Power the Disc off, hold Volume Down and plug in USB. "
+                             "It's found automatically.", False)
+        if state == "ambiguous":
+            return "bad", desc, False
+        if state == "driver":
+            return ("warn", desc + " Windows needs its built-in WinUSB driver set up for this Disc.", True)
+        if state != "winusb":
+            return "bad", desc, False
+        # WinUSB is bound: prove open/claim/control and the exact opened identity.
+        instance = inv["present"][0]["instance_id"]
+        cached = getattr(self, "_win_ready_cache", (None, 0.0, None))
+        if cached[0] == instance and time.monotonic() - cached[1] < 5.0:
+            return cached[2]
+        try:
+            target = windows_usb.require_target(inv)
+            bundle.verify_windows_flash_bundle()
+            tool = bundle.native("usbboot")
+            raw = windows_usb.diagnostic(tool, require_identity=True)
+            if raw["length"] != 5 or raw["hex"] != "5832303030":
+                raise ValueError("unexpected mask-ROM diagnostic reply")
+            if raw["instance_id"].upper() != target["instance_id"].upper():
+                raise ValueError("USB access checked a different device")
+            result = ("ok", "Disc connected and ready (WinUSB verified).", False)
+        except Exception as e:
+            result = ("bad", f"WinUSB is bound but USB access could not be proved: {e}", False)
+        self._win_ready_cache = (instance, time.monotonic(), result)
+        return result
 
     def _refresh_device(self):
         if not self.busy:
             self._refresh()
 
     # ---- Update --------------------------------------------------------------------------------------------------------
-    def _page_update(self):
-        tk, p = self.tk, self.pages["update"]
+    def _page_update(self, parent=None):
+        tk, p = self.tk, parent or self.pages["update"]
         self._intro(p, "Once diskOS Disco! is on your Disc, new versions install from the SD card: no flashing. This "
                        "signs an interface with your keys and puts it on the card. It works for any Disc you "
                        "installed with these keys, from this PC or another.")
@@ -641,11 +836,21 @@ class App:
         return None
 
     # ---- Restore -------------------------------------------------------------------------------------------------------
-    def _page_restore(self):
-        p = self.pages["restore"]
+    def _page_restore(self, parent=None):
+        tk, p = self.tk, parent or self.pages["restore"]
         self._intro(p, "Put FiiO's own firmware back. Your music and the Disc's data folder stay. diskOS uses the "
-                       "stock image it saved when you installed; without one, pick FiiO's firmware .zip.")
-        _, self.rs_st, self.rs_pick = self._step(p, 1, "Stock image", "Choose…", self._pick_restore_fw)
+                       "stock image it saved when you installed; without one, pick FiiO's firmware .zip or download "
+                       "the verified official archive automatically.")
+        f, self.rs_st, self.rs_pick = self._step(p, 1, "Stock image", "Choose…", self._pick_restore_fw)
+        from tkinter import ttk
+        row = tk.Frame(f, bg=BG)
+        row.grid(row=1, column=0, sticky="w", pady=(5, 0))
+        tk.Label(row, text="If downloaded from FiiO:", bg=BG, fg=MUTED, font=self.f_s).pack(side="left")
+        self.rs_fw_box = ttk.Combobox(row, textvariable=self.rs_fw_version, state="readonly",
+                                      style="Dark.TCombobox", width=18, font=self.f_b,
+                                      values=self._fw_values())
+        self.rs_fw_box.pack(side="left", padx=(8, 0))
+        self.rs_fw_box.bind("<<ComboboxSelected>>", lambda e: self._refresh())
         _, self.rs_dev_st, _ = self._step(p, 2, "Connect the Disc", "Look again", self._refresh_device)
         self.restore_btn = self._action_row(p, "Restore stock", self.do_restore,
                                             extra=("Delete this installer's saved files", self.do_forget))
@@ -697,9 +902,12 @@ class App:
         bot.pack(fill="x", padx=36, pady=14)
         tk.Label(bot, text=f"Version {__version__}", bg=BG, fg=FAINT, font=self.f_s).pack(side="left")
         Pill(self, bot, "Copy report", self._copy_report).pack(side="right")
+        self.cancel_btn = Pill(self, bot, "Cancel download", self._cancel_download)
 
     # ---- page switching and state --------------------------------------------------------------------------------------
     def show(self, key):
+        if key not in self.pages:
+            key = "install"
         if self.busy and key != self.current:
             self._status("Wait for the current step to finish.", "warn")
             return
@@ -707,13 +915,16 @@ class App:
         for k, f in self.pages.items():
             f.pack_forget()
         self.pages[key].pack(fill="x")
-        self.page_title.configure(text=TAB_TITLES[key])
+        self.page_title.configure(text=self.tab_titles[key])
         self._draw_head()
         if key == "check":
             self.run_checks()
         elif key == "update":
             self._find_cards()
-        self._refresh_device() if key in ("install", "restore") else self._refresh()
+        if key in ("install", "restore"):
+            self._refresh_device()
+        else:
+            self._refresh()
 
     def _refresh(self):
         """Re-evaluate every page's labels and buttons from the current choices."""
@@ -722,7 +933,11 @@ class App:
         if self.fw:
             self._say(self.fw_st, self.fw, "ok")
         else:
-            self._say(self.fw_st, "FiiO's firmware .zip for the Disc (recommended: stock V2.57).")
+            ver = self._selected_version(self.fw_version)
+            pin = firmware_catalogue.CATALOGUE[ver]
+            self._say(self.fw_st, f"No local ZIP chosen: {pin.name} ({pin.size // (1 << 20)} MB) will be "
+                                  "downloaded and verified from FiiO. Choose… still accepts a local ZIP (offline).",
+                      "text")
         if self.ui_builtin.get():
             self._say(self.ui_st, "diskOS Disco! " + self._builtin_version() + ", included with this installer.", "ok")
         elif self.ui_file:
@@ -743,14 +958,19 @@ class App:
             self._say(self.keys_st, kdir, "ok")
         else:
             self._say(self.keys_st, kdir + " has no diskos-root.pub.pem.", "bad")
-        dev_kind, dev_text = self._device_state() if self.current in ("install", "restore") and not busy else \
-            (None, None)
+        dev_kind = dev_text = None
+        need_driver_setup = False
+        if self.current in ("install", "restore") and not busy:
+            dev_kind, dev_text, need_driver_setup = self._device_info()
         if dev_kind:
             self._say(self.dev_st, dev_text, dev_kind)
             self._say(self.rs_dev_st, dev_text, dev_kind)
         keys_ok = (not can_inst) if self.keys_new.get() else can_inst
         ui_ok = self.ui_builtin.get() or bool(self.ui_file)
-        self.install_btn.set(enabled=not busy and bool(self.fw) and ui_ok and keys_ok)
+        device_ok = (not self.is_windows) or dev_kind == "ok"
+        self.install_btn.set(enabled=not busy and ui_ok and keys_ok and device_ok)
+        if self.is_windows:
+            self._refresh_windows(dev_kind, dev_text, need_driver_setup, device_ok)
         # update
         if self.up_ui_builtin.get():
             self._say(self.up_ui_st, "diskOS Disco! " + self._builtin_version() + ", included with this installer.",
@@ -785,9 +1005,41 @@ class App:
         elif self.restore_fw:
             self._say(self.rs_st, self.restore_fw, "ok")
         else:
-            self._say(self.rs_st, "No saved stock image on this PC: choose FiiO's firmware .zip.")
-        self.restore_btn.set(enabled=not busy and (state.stock_image_exists() or bool(self.restore_fw)))
+            ver = self._selected_version(self.rs_fw_version)
+            pin = firmware_catalogue.CATALOGUE[ver]
+            self._say(self.rs_st, f"No saved stock image on this PC: {pin.name} ({pin.size // (1 << 20)} MB) "
+                                  "will be downloaded and verified from FiiO. Choose… still accepts a local ZIP.",
+                      "text")
+        self.restore_btn.set(enabled=not busy and device_ok)
         self.restore_btn.extra.set(enabled=not busy)
+
+    def _refresh_windows(self, dev_kind, dev_text, need_driver_setup, device_ok):
+        """Windows single-flow summary, host check and driver-setup button."""
+        self._show_driver_button(bool(need_driver_setup) and not self.busy)
+        if hasattr(self, "win_host_st"):
+            try:
+                results = self._check_results()
+                problems = [text for kind, text, _ in results.values() if kind == "bad"]
+                warnings = [text for kind, text, _ in results.values() if kind == "warn"]
+                if problems:
+                    self.win_host_st.configure(text="Host check needs attention: " + " ".join(problems), fg=RED)
+                elif warnings:
+                    self.win_host_st.configure(text="Host check: " + " ".join(warnings), fg=ORANGE)
+                else:
+                    self.win_host_st.configure(text="Host check: Windows, interface and tools are ready.", fg=GREEN)
+            except Exception as e:
+                self.win_host_st.configure(text=f"Host check failed: {e}", fg=ORANGE)
+        if hasattr(self, "win_summary"):
+            ver = self._selected_version(self.fw_version)
+            pin = firmware_catalogue.CATALOGUE[ver]
+            fw = os.path.basename(self.fw) if self.fw else f"{pin.name} (download and verify automatically)"
+            ui = ("bundled interface " + self._builtin_version()) if self.ui_builtin.get() else (
+                os.path.basename(self.ui_file) if self.ui_file else "choose an mq_ui file")
+            keys = ("create new keys in " + owner.default_keys_dir()) if self.keys_new.get() else (
+                self.keys_dir or "choose your keys folder")
+            dev = dev_text if dev_text else "checking Disc"
+            self.win_summary.configure(
+                text=f"Ready defaults: {fw} · {ui} · {keys}\nDisc: {dev}")
 
     def _tick(self):
         if not self.busy and self.current in ("install", "restore"):
@@ -798,9 +1050,25 @@ class App:
         self.root.after(1000 if self.busy else 3000, self._tick)
 
     # ---- running jobs --------------------------------------------------------------------------------------------------
+    def _show_cancel(self, on):
+        if not self.cancel_btn:
+            return
+        if on:
+            self.cancel_btn.set(enabled=True)
+            self.cancel_btn.pack(side="right", padx=(0, 10))
+        else:
+            self.cancel_btn.cv.pack_forget()
+
+    def _cancel_download(self):
+        self.cancel_event.set()
+        self.cancel_btn.set(enabled=False)
+        self._status("Cancelling firmware download…", "warn")
+
     def _start(self, title, fn):
         self.busy = True
         self.t0 = time.monotonic()
+        self.cancel_event.clear()
+        self._show_cancel(False)
         self._clear_log()
         self._status(title, "text")
         self.bar.configure(mode="indeterminate", value=0)
@@ -824,8 +1092,11 @@ class App:
         keys = owner.default_keys_dir() if make else self.keys_dir
         ui_bin = self._ui_binary(self.ui_builtin.get(), self.ui_file)
         fw = self.fw
+        ver = self._selected_version(self.fw_version)
+        pin = firmware_catalogue.CATALOGUE[ver]
+        fw_desc = os.path.basename(fw) if fw else f"{pin.name} (downloaded and verified automatically)"
         what = ("Install diskOS Disco! on the connected Disc?\n\n"
-                f"Firmware: {os.path.basename(fw)}\nInterface: "
+                f"Firmware: {fw_desc}\nInterface: "
                 f"{'built in (' + self._builtin_version() + ')' if self.ui_builtin.get() else ui_bin}\n"
                 f"Update keys: {'new, in ' if make else ''}{keys}\n\n"
                 "This takes about 20 minutes. Keep the Disc connected and this PC awake until it says Done. A backup "
@@ -842,8 +1113,10 @@ class App:
                 self.reporter.phase("Making your update keys")
                 owner.make_keys(keys, self.reporter.log)
                 self.reporter.ok("Keys made in " + keys + ". Back this folder up.")
-            return service.do_install({"firmware": fw, "variant": "public", "ui_binary": ui_bin,
-                                       "ota_rootpub": os.path.join(keys, owner.INSTALL_KEY)},
+            return service.do_install({"firmware": fw, "firmware_version": ver, "variant": "public",
+                                       "ui_binary": ui_bin,
+                                       "ota_rootpub": os.path.join(keys, owner.INSTALL_KEY),
+                                       "cancel_event": self.cancel_event},
                                       self.reporter, self._worker_confirm)
         self._start("Installing… about 20 minutes. Keep the Disc connected.", job)
 
@@ -875,16 +1148,19 @@ class App:
 
     def do_restore(self):
         fw = None if state.stock_image_exists() else self.restore_fw
+        ver = self._selected_version(self.rs_fw_version)
         if not self._ask("Restore stock", "Put FiiO's stock firmware back on the connected Disc?\n\nYour music and the "
                          "Disc's data folder stay. This takes a few minutes; keep the Disc connected.", "Restore"):
             return
         self.mode = "restore"
-        self._start("Restoring stock…", lambda: service.do_restore({"firmware": fw}, self.reporter,
-                                                                    self._worker_confirm))
+        self._start("Restoring stock…", lambda: service.do_restore(
+            {"firmware": fw, "firmware_version": ver, "cancel_event": self.cancel_event},
+            self.reporter, self._worker_confirm))
 
     def do_forget(self):
         if not self._ask("Delete saved files", "Delete this installer's saved files from this PC (the saved stock "
-                         "image and build files)? Your keys and the Disc are not touched.", "Delete"):
+                         "image, downloaded firmware cache and build files)? Your keys and the Disc are not touched.",
+                         "Delete"):
             return
         self.mode = "forget"
         self._start("Deleting saved files…", lambda: service.do_remove({"force": False}, self.reporter,
@@ -953,6 +1229,18 @@ class App:
         self.root.wait_window(dlg)
         return res["v"]
 
+    def _open_folder(self, path):
+        host = platform_probe.host()[0]
+        try:
+            if host == "windows":
+                os.startfile(path)                      # noqa: S606 (trusted local state/keys folder)
+            elif host == "macos":
+                subprocess.Popen(["open", path])
+            else:
+                subprocess.Popen(["xdg-open", path])
+        except OSError:
+            pass
+
     def _msg(self, title, text, open_path=None):
         tk = self.tk
         dlg = tk.Toplevel(self.root, bg=BG)
@@ -969,8 +1257,8 @@ class App:
         row.pack(fill="x", pady=(18, 0))
         Pill(self, row, "OK", dlg.destroy, primary=True).pack(side="right")
         if open_path:
-            Pill(self, row, "Open folder", lambda: subprocess.Popen(["xdg-open", open_path])).pack(side="right",
-                                                                                                padx=(0, 10))
+            Pill(self, row, "Open folder", lambda: self._open_folder(open_path)).pack(side="right",
+                                                                                       padx=(0, 10))
         dlg.update_idletasks()
         x = self.root.winfo_rootx() + (self.root.winfo_width() - dlg.winfo_reqwidth()) // 2
         dlg.geometry(f"+{x}+{self.root.winfo_rooty() + 140}")
@@ -981,7 +1269,7 @@ class App:
                              "but it comes as-is, without a warranty."),
         ("Start from stock V2.57.", "Install over FiiO's own V2.57 firmware. Other diskOS builds underneath can "
                                     "behave oddly."),
-        ("You can always go back.", "The installer keeps a copy of your Disc's original system, and the Restore tab "
+        ("You can always go back.", "The installer keeps a copy of your Disc's original system, and Restore "
                                     "puts it back."),
         ("Keep your keys safe.", "Your update keys stay on this PC. Back up the keys folder: the Disc only accepts "
                                  "updates signed with them."),
@@ -1035,10 +1323,11 @@ class App:
         dlg.grab_set()
 
     def _about(self):
-        self._msg("About", f"{APP} for Linux · installer {__version__} · interface {self._builtin_version()}\n\n"
+        platform_name = getattr(self, "platform_name", "Linux")
+        self._msg("About", f"{APP} for {platform_name} · installer {__version__} · interface {self._builtin_version()}\n\n"
                   "Installs diskOS Disco! on the FiiO Snowsky Disc and makes signed SD-card updates with your own "
                   "keys. A best-effort hobby project, as-is, without warranty; not affiliated with FiiO or Snowsky.\n\n"
-                  "Installer: MIT. Interface: GPL-3.0-or-later. Third-party licenses: NOTICE.md.\n"
+                  "Installer and interface: GPL-3.0-or-later. Third-party licenses: NOTICE.md.\n"
                   "github.com/zmd22/diskos-disco")
 
     # ---- events from the worker ------------------------------------------------------------------------------------
@@ -1058,6 +1347,8 @@ class App:
         if kind == "phase":
             self._status(p["name"] + "…", "text")
             self._log("▶ " + p["name"], "step")
+            name = p["name"].lower()
+            self._show_cancel("download" in name and "firmware" in name)
             if p.get("destructive"):
                 self.flashing = True
                 self.banner.pack(fill="x", pady=(6, 0), before=self.log.master)
@@ -1085,10 +1376,15 @@ class App:
         elif kind == "done":
             self._finish(p or {})
         elif kind == "failed":
+            err = p.get("error", "Something went wrong.")
             self._end()
-            self._status(p.get("error", "Something went wrong."), "bad")
-            self._log("✖ " + p.get("error", ""), "bad")
-            self._msg("That didn't work", p.get("error", "Something went wrong.") +
+            if "[E170]" in err:
+                self._status("Firmware download cancelled.", "warn")
+                self._log("✖ " + err, "warn")
+                return
+            self._status(err, "bad")
+            self._log("✖ " + err, "bad")
+            self._msg("That didn't work", err +
                       "\n\nNothing more will happen. Copy report and send it if you need help.")
         elif kind == "checks":
             self._show_checks(p)
@@ -1100,7 +1396,10 @@ class App:
             self.run_checks()
 
     def _end(self):
+        if getattr(self, "mode", "") == "driver":
+            self._win_ready_cache = (None, 0.0, None)
         self.busy = self.flashing = False
+        self._show_cancel(False)
         self.bar.stop()
         self.bar.pack_forget()
         self.banner.pack_forget()
@@ -1142,6 +1441,14 @@ class App:
                       "Maintenance › Update from SD Card › Update.", open_path=os.path.dirname(r["dest"]))
         elif mode == "restore":
             self._status("Done. Unplug the Disc and turn it on: it starts FiiO's firmware.", "ok")
+        elif mode == "driver":
+            message = r.get("message") or "WinUSB driver setup finished."
+            if r.get("reboot_required"):
+                self._status("Restart Windows, then reconnect the Disc.", "warn")
+                self._msg("Restart Windows", message)
+            else:
+                self._status("USB driver ready. Reconnect the Disc if needed.", "ok")
+                self._msg("USB driver ready", message)
         else:
             self._status("Done.", "ok")
 
@@ -1165,7 +1472,8 @@ class App:
 
     def _copy_report(self):
         o, a = platform_probe.host()
-        rep = (f"{APP} for Linux {__version__} | {o}-{a} {platform_probe.distro_name() or ''} | interface "
+        platform_name = getattr(self, "platform_name", "Linux")
+        rep = (f"{APP} for {platform_name} {__version__} | {o}-{a} {platform_probe.distro_name() or ''} | interface "
                f"{self._builtin_version()} | tab {self.current}\n" + self.log.get("1.0", "end"))
         self.root.clipboard_clear()
         self.root.clipboard_append(rep)

@@ -9,12 +9,13 @@
 #include "zune_dial.h"
 #include "simple_theme.h"
 #include "ipc.h"
+#include "power_sched.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
-LV_FONT_DECLARE(font_zune_light_72) LV_FONT_DECLARE(font_zune_light_150) LV_FONT_DECLARE(font_zune_light_32)
+LV_FONT_DECLARE(font_zune_light_64) LV_FONT_DECLARE(font_zune_light_72) LV_FONT_DECLARE(font_zune_light_150) LV_FONT_DECLARE(font_zune_light_32)
 LV_FONT_DECLARE(font_zune_regular_12) LV_FONT_DECLARE(font_zune_regular_13) LV_FONT_DECLARE(font_zune_regular_17)
 int zhome_battery_pct(void);
 /* light_150 digit box inside the label (measured): top, height, baseline */
@@ -33,6 +34,10 @@ static struct {
 
 } Z;
 
+static void zprog_tick(lv_timer_t *t);
+static lv_timer_t *g_prog_tm;
+static int zsaver_prog_want(void *ctx){ (void)ctx; return screen_current() == SCR_SAVER; }
+static void zsaver_prog_cb(lv_timer_t *t){ (void)t; if(screen_current() == SCR_SAVER && !ui_display_is_off()) zprog_tick(NULL); }
 static lv_obj_t *lbl(const lv_font_t *f, lv_color_t c){
     lv_obj_t *l=lv_label_create(Z.root);kit_keep(l);lv_label_set_text(l,"");
     lv_obj_set_style_text_font(l, f, 0); lv_obj_set_style_text_color(l, c, 0);
@@ -69,7 +74,7 @@ void zsaver_create(lv_obj_t *root){
     lv_obj_set_style_bg_color(Z.art, TC(SURFACE), 0); lv_obj_set_style_bg_opa(Z.art, LV_OPA_COVER, 0);
     lv_obj_remove_flag(Z.art, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
     Z.art_img = lv_image_create(Z.art); lv_obj_set_size(Z.art_img, 192, 192); lv_obj_center(Z.art_img);
-    Z.mt = lbl(zune_font(&font_zune_light_72), TC(TEXT_PRIMARY)); lv_obj_set_pos(Z.mt, 162, 46);
+    Z.mt = lbl(zune_font(&font_zune_light_64), TC(TEXT_PRIMARY)); lv_obj_set_pos(Z.mt, 150, 54);
     Z.mmer = lbl(zune_font(&font_zune_regular_13), TC(TEXT_MUTED));
     Z.mdate = lbl(zune_font(&font_zune_regular_13), TC(TEXT_MUTED)); lv_obj_set_pos(Z.mdate, 168, 134);
     Z.mtitle = lbl(zune_font(&font_zune_regular_17), TC(TEXT_PRIMARY)); lv_obj_set_pos(Z.mtitle, 168, 174);
@@ -95,6 +100,7 @@ void zsaver_create(lv_obj_t *root){
     Z.idate = lbl(zune_font(&font_zune_regular_17), TC(TEXT_MUTED)); lv_obj_align(Z.idate, LV_ALIGN_TOP_MID, 0, 250);
     Z.have = -1;
     zprog_tick(NULL);
+    if(!g_prog_tm){ g_prog_tm = lv_timer_create(zsaver_prog_cb, 1000, NULL); ui_power_watch(g_prog_tm, zsaver_prog_want, NULL); }
 }
 static void layout(void){
     int m = Z.have > 0 && simple_cfg_get_int("zlock_src", 0) == 0;   /* Clock Only: the big clock even with music */
@@ -149,12 +155,12 @@ void zsaver_set_clock(const char *t){
     lv_obj_align(Z.iday, LV_ALIGN_TOP_MID, 0, below + 24);
     lv_obj_align(Z.idate, LV_ALIGN_TOP_MID, 0, below + 66);
     /* with music: the time shrinks to stay inside the glass right of the cover */
-    lv_point_t ts; lv_text_get_size(&ts, d, zune_font(&font_zune_light_72), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-    int troom = 318 - 162 - (mer[0] ? 26 : 0), tsc = ts.x > troom ? 256 * troom / ts.x : 256;
+    lv_point_t ts; lv_text_get_size(&ts, d, zune_font(&font_zune_light_64), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    int troom = 294 - 150 - (mer[0] ? 26 : 0), tsc = ts.x > troom ? 256 * troom / ts.x : 256;
     lv_obj_set_style_transform_pivot_x(Z.mt, 0, 0); lv_obj_set_style_transform_pivot_y(Z.mt, 0, 0);
     lv_obj_set_style_transform_scale(Z.mt, tsc, 0);
-    lv_obj_set_pos(Z.mt, 162, 46 + (256 - tsc) * 30 / 256);
-    lv_obj_set_pos(Z.mmer, 162 + ts.x * tsc / 256 + 4, 104);
+    lv_obj_set_pos(Z.mt, 150, 54 + (256 - tsc) * 30 / 256);
+    lv_obj_set_pos(Z.mmer, 150 + ts.x * tsc / 256 + 4, 112);
     static const char *WD[] = { "sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday" };
     static const char *MO[] = { "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december" };
     char b[48];

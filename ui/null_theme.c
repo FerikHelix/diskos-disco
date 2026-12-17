@@ -1,4 +1,6 @@
 #include "simple_theme.h"
+#include "touch.h"
+#include "power_sched.h"
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Null: shared pixel system, persistent horizontal menu, Music and vertical QS.
  * All player/radio/library actions use existing diskOS dispatchers. No
@@ -73,6 +75,7 @@ static int volume_progress=1000, volume_closing;
 static const void *last_sharp;
 static lv_image_dsc_t pixel_dsc;
 static uint8_t *pixel_buf;
+static anim_token_t nav_tok, feedback_tok, qs_tok, volume_tok, ctl_tok[4];
 static int nav_open, nav_value, have, playing, qs_open, seek_drag, ctl_shown = 1, wake_guard,
                                                                    last_ctl_mode = -1, last_ctl_visible = -1;
 static long seek_duration,seek_target;
@@ -83,11 +86,13 @@ static uint32_t gz_t0, gz_last, last_touch;
 static int edge_drag;
 static lv_timer_t *clock_timer;
 /* Only Home, QS and an open drawer consume the heartbeat. */
+static int heartbeat_want(void *ctx){
+    (void)ctx;
+    int cur = screen_current();
+    return cur == SCR_HOME || cur == SCR_QUICK || nav_open;
+}
 static void heartbeat_sync(void){
-    if(!clock_timer)return;
-    int cur=screen_current();
-    if(cur==SCR_HOME || cur==SCR_QUICK || nav_open)lv_timer_resume(clock_timer);
-    else lv_timer_pause(clock_timer);
+    ui_power_sync();
 }
 static char last_title[192], last_artist[192], last_album[192], last_times[64];
 static int left(void) { return 0; }
@@ -229,16 +234,15 @@ static void track_event(lv_event_t *e)
     if(c==LV_EVENT_CLICKED && !screen_press_was_long())disco_track_overlay_open();
 }
 static void feedback_opa(void *o,int32_t v){lv_obj_set_style_opa(o,v,0);}
-static void feedback_done(lv_anim_t *a){lv_obj_add_flag(a->var,LV_OBJ_FLAG_HIDDEN);}
+static void feedback_done(void *ctx){lv_obj_add_flag((lv_obj_t *)ctx,LV_OBJ_FLAG_HIDDEN);}
 static void gesture_show_icon(int kind)
 {
     if(!gesture_feedback)return;
     icon_replace(gesture_feedback,&feedback_icon,13,13,kind,TC(TEXT_PRIMARY));
-    lv_anim_delete(gesture_feedback,NULL);lv_obj_remove_flag(gesture_feedback,LV_OBJ_FLAG_HIDDEN);
+    anim_token_bind(&feedback_tok,gesture_feedback,feedback_opa);
+    lv_obj_remove_flag(gesture_feedback,LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(gesture_feedback);lv_obj_set_style_opa(gesture_feedback,255,0);
-    lv_anim_t a;lv_anim_init(&a);lv_anim_set_var(&a,gesture_feedback);lv_anim_set_exec_cb(&a,feedback_opa);
-    lv_anim_set_values(&a,255,0);lv_anim_set_delay(&a,220);lv_anim_set_duration(&a,140);
-    lv_anim_set_completed_cb(&a,feedback_done);lv_anim_start(&a);
+    anim_token_start_delayed(&feedback_tok,255,0,140,ANIM_EASE_STANDARD,220,feedback_done,gesture_feedback);
 }
 static void seek_finish(void){
     seek_drag=seek_zoom=0;ui_seek_preview(0,0,0);
@@ -251,7 +255,15 @@ static void seek_event(lv_event_t *e){
         seek_finish();ipc_get_state(&seek_track);seek_duration=seek_track.have_track?seek_track.duration_ms:0;
         seek_drag=seek_duration>0;seek_start=p;last_touch=lv_tick_get();
     }
-    if(c==LV_EVENT_PRESS_LOST){seek_finish();return;}
+    if(c==LV_EVENT_PRESS_LOST){
+        if(seek_drag && seek_duration>0){
+            track_state_t now;ipc_get_state(&now);
+            int same=now.have_track&&!strcmp(now.path,seek_track.path)&&!strcmp(now.title,seek_track.title)&&
+                !(now.pos_id>0&&seek_track.pos_id>0&&now.pos_id!=seek_track.pos_id);
+            if(same && ui_seek_to(seek_target)<0)ui_toast("Couldn't seek - try again");
+        }
+        seek_finish();return;
+    }
     if(!seek_drag)return;
     if(c==LV_EVENT_LONG_PRESSED){seek_zoom=1;lv_obj_set_size(playhead,11,11);}
     if(c==LV_EVENT_PRESSED || c==LV_EVENT_PRESSING || c==LV_EVENT_LONG_PRESSED || c==LV_EVENT_RELEASED){
@@ -264,7 +276,7 @@ static void seek_event(lv_event_t *e){
             track_state_t now;ipc_get_state(&now);
             int same=now.have_track&&!strcmp(now.path,seek_track.path)&&!strcmp(now.title,seek_track.title)&&
                 !(now.pos_id>0&&seek_track.pos_id>0&&now.pos_id!=seek_track.pos_id);
-            if(abs(p.y-seek_start.y)<70 && same){if(ui_seek_to(seek_target)<0)ui_toast("Couldn't seek - try again");}
+            if(same){if(ui_seek_to(seek_target)<0)ui_toast("Couldn't seek - try again");}
             seek_finish();
         }
     }
@@ -375,15 +387,9 @@ static void nav_set(int on)
     if (menu)
         null_menu_set_active(menu, on);
     last_touch = lv_tick_get();
-    lv_anim_delete(nav, nav_anim);
-    lv_anim_t a;
-    lv_anim_init(&a);
-    lv_anim_set_var(&a, nav);
-    lv_anim_set_exec_cb(&a, nav_anim);
-    lv_anim_set_values(&a, nav_value, on ? 1000 : 0);
-    lv_anim_set_duration(&a, screen_get_anim() ? 200 : 1);
-    lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
-    lv_anim_start(&a);
+    anim_token_bind(&nav_tok, nav, nav_anim);
+    anim_token_start(&nav_tok, nav_value, on ? 1000 : 0, screen_get_anim() ? 200 : 1,
+                     ANIM_EASE_STANDARD, NULL, NULL);
     nav_paint();
 }
 static void edge_event(lv_event_t *e)
@@ -402,7 +408,7 @@ static void edge_event(lv_event_t *e)
         int dx = (p.x - edge_start.x) * (left() ? 1 : -1);
         if (abs(dx) > 7) {
             edge_drag = 1;
-            lv_anim_delete(nav, nav_anim);
+            anim_token_cancel(&nav_tok);
             nav_value = nav_open ? 1000 + dx * 4 : dx * 4;
             if (nav_value < 0)
                 nav_value = 0;
@@ -568,7 +574,7 @@ void null_home_create(lv_obj_t *r)
         lv_obj_add_event_cb(hits[k],track_event,LV_EVENT_RELEASED,NULL);
         lv_obj_add_event_cb(hits[k],track_event,LV_EVENT_PRESS_LOST,NULL);
     }
-    seek = box(r, 62, 204, 236, 32);
+    seek = box(r, 62, 204, 236, 44);
     lv_obj_set_style_bg_opa(seek, 0, 0);
     lv_obj_add_flag(seek, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_PRESS_LOCK);
     lv_obj_t *line = box(seek, 0, 14, 236, 3);
@@ -786,9 +792,9 @@ static void qpos(void *u, int32_t v)
             lv_obj_add_flag(qclose, LV_OBJ_FLAG_HIDDEN);
     }
 }
-static void qhidden(lv_anim_t *a)
+static void qhidden(void *ctx)
 {
-    (void)a;
+    (void)ctx;
     if (!qs_open && qroot)
         lv_obj_add_flag(qroot, LV_OBJ_FLAG_HIDDEN);
 }
@@ -798,22 +804,16 @@ void null_qs_slide(int open)
         return;
     qs_open = !!open;
     battery_motion_sync();
-    lv_anim_delete(qpanel, qpos);
+    anim_token_bind(&qs_tok, qpanel, qpos);
     if (open && lv_obj_get_y(qpanel) == 0)
         lv_obj_set_y(qpanel, -360);
-    lv_anim_t a;
-    lv_anim_init(&a);
-    lv_anim_set_var(&a, qpanel);
-    lv_anim_set_exec_cb(&a, qpos);
-    lv_anim_set_values(&a, lv_obj_get_y(qpanel), open ? 0 : -360);
-    lv_anim_set_duration(&a, screen_get_anim() ? 200 : 1);
-    lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
-    lv_anim_set_completed_cb(&a, qhidden);
-    lv_anim_start(&a);
+    anim_token_start(&qs_tok, lv_obj_get_y(qpanel), open ? 0 : -360,
+                     screen_get_anim() ? 200 : 1, ANIM_EASE_STANDARD, qhidden, NULL);
 }
 static void qdeleted(lv_event_t *e)
 {
     (void)e;
+    anim_token_cancel(&qs_tok);
     qpanel = qcover = qart = qpp = qprev = qnext = qclose = qbright = NULL;
     memset(qicons, 0, sizeof qicons);
     memset(qfields, 0, sizeof qfields);
@@ -887,7 +887,7 @@ static void qs_construct(void)
     qbright = lv_slider_create(qroot);
     lv_obj_set_size(qbright, 6, 160);
     lv_obj_set_pos(qbright, 310, 112);
-    lv_obj_set_ext_click_area(qbright, 12);
+    ui_touch_min_rect(qbright, UI_TOUCH_MIN);
     lv_slider_set_range(qbright, 4, 40);
     lv_slider_set_value(qbright, ui_get_brightness(), LV_ANIM_OFF);
     lv_obj_set_style_radius(qbright, 0, LV_PART_MAIN);
@@ -988,10 +988,10 @@ static void time_fmt(char *b, size_t n, long ms)
     snprintf(b, n, "%02ld:%02ld", s / 60, s % 60);
 }
 static void ctl_opa(void *o, int32_t value) { lv_obj_set_style_opa(o, (lv_opa_t)value, 0); }
-static void ctl_done(lv_anim_t *a)
+static void ctl_done(void *ctx)
 {
     if (!ctl_shown)
-        lv_obj_add_flag(a->var, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag((lv_obj_t *)ctx, LV_OBJ_FLAG_HIDDEN);
 }
 static void controls_visibility(int cm, int visible)
 {
@@ -1003,7 +1003,7 @@ static void controls_visibility(int cm, int visible)
     last_ctl_visible = visible;
     for (int i = 0; i < 4; i++) {
         lv_obj_t *o = i < 3 ? buttons[i] : mode;
-        lv_anim_delete(o, ctl_opa);
+        anim_token_cancel(&ctl_tok[i]);
         if (cm == 2) {
             lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
             continue;
@@ -1016,14 +1016,10 @@ static void controls_visibility(int cm, int visible)
             lv_obj_set_style_opa(o, visible ? 255 : 0, 0);
         } else {
             lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
-            lv_anim_t a;
-            lv_anim_init(&a);
-            lv_anim_set_var(&a, o);
-            lv_anim_set_exec_cb(&a, ctl_opa);
-            lv_anim_set_values(&a, lv_obj_get_style_opa(o, 0), visible ? 255 : 0);
-            lv_anim_set_duration(&a, visible ? 180 : 400);
-            lv_anim_set_completed_cb(&a, ctl_done);
-            lv_anim_start(&a);
+            anim_token_bind(&ctl_tok[i], o, ctl_opa);
+            anim_token_start(&ctl_tok[i], lv_obj_get_style_opa(o, 0), visible ? 255 : 0,
+                             visible ? ANIM_FAST : 400, visible ? ANIM_EASE_STANDARD : ANIM_EASE_EXIT,
+                             ctl_done, o);
         }
         if (visible)
             lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE);
@@ -1107,13 +1103,15 @@ int null_owns_point(int x, int y)
 {
     if (!th_null())
         return 0;
-    if (volume_panel && !lv_obj_has_flag(volume_panel, LV_OBJ_FLAG_HIDDEN) && y >= 135 && y <= 225)
+    if (volume_panel && !lv_obj_has_flag(volume_panel, LV_OBJ_FLAG_HIDDEN) &&
+        ui_touch_box_hit(x, y, 0, 135, 360, 91))
         return 1;
     if (screen_current() == SCR_QUICK || disco_track_overlay_visible())
         return 1;
-    if (nav && !lv_obj_has_flag(nav,LV_OBJ_FLAG_HIDDEN) && nav_value > 0 && y >= 135 && y <= 225)
+    if (nav && !lv_obj_has_flag(nav,LV_OBJ_FLAG_HIDDEN) && nav_value > 0 &&
+        ui_touch_box_hit(x, y, 0, 135, 360, 91))
         return 1;
-    if (nav && !lv_obj_has_flag(nav,LV_OBJ_FLAG_HIDDEN) && y >= 152 && y <= 208 && (left() ? x <= 48 : x >= 312))
+    if (nav && !lv_obj_has_flag(nav,LV_OBJ_FLAG_HIDDEN) && ui_touch_box_hit(x, y, left() ? 0 : 312, 152, 48, 57))
         return 1;
     if (screen_current() == SCR_HOME) {
         if (y >= 198 && y <= 289 && x >= 18 && x < 58)
@@ -1135,7 +1133,7 @@ void null_screen_leaving(void)
         return;
     dhome_overlay_close();
     cancel_track_tap();gz_last=0;
-    if(gesture_feedback){lv_anim_delete(gesture_feedback,NULL);lv_obj_add_flag(gesture_feedback,LV_OBJ_FLAG_HIDDEN);}
+    if(gesture_feedback){anim_token_cancel(&feedback_tok);lv_obj_add_flag(gesture_feedback,LV_OBJ_FLAG_HIDDEN);}
     if (nav)
         nav_set(0);
     seek_finish();
@@ -1193,8 +1191,10 @@ void null_init(lv_obj_t *parent)
     }
     nav_paint();
     keep_tree(nav);
-    if (!clock_timer)
+    if (!clock_timer){
         clock_timer = lv_timer_create(heartbeat, 100, NULL);
+        ui_power_watch(clock_timer, heartbeat_want, NULL);
+    }
     null_art_changed();
     null_screen_entered(screen_current());
 }
@@ -1493,24 +1493,17 @@ static void volume_x(void *o,int32_t progress) {
     volume_progress=progress;lv_obj_set_x(o,24*(1000-progress)/1000);
     lv_obj_set_style_opa(o,255*progress/1000,0);
 }
-static void volume_hidden(lv_anim_t *a) { volume_closing=0;lv_obj_add_flag(a->var, LV_OBJ_FLAG_HIDDEN); }
+static void volume_hidden(void *ctx) { volume_closing=0;lv_obj_add_flag((lv_obj_t *)ctx, LV_OBJ_FLAG_HIDDEN); }
 static void volume_close(void)
 {
     if (!volume_panel || volume_closing || lv_obj_has_flag(volume_panel, LV_OBJ_FLAG_HIDDEN))
         return;
     if (volume_timer)
         lv_timer_pause(volume_timer);
-    lv_anim_delete(volume_panel, NULL);
-    lv_anim_t a;
-    lv_anim_init(&a);
-    lv_anim_set_var(&a, volume_panel);
-    lv_anim_set_exec_cb(&a, volume_x);
+    anim_token_bind(&volume_tok, volume_panel, volume_x);
     volume_closing=1;
-    lv_anim_set_values(&a,volume_progress,0);
-    lv_anim_set_duration(&a,screen_get_anim()?70:1);
-    lv_anim_set_path_cb(&a, lv_anim_path_ease_in);
-    lv_anim_set_completed_cb(&a, volume_hidden);
-    lv_anim_start(&a);
+    anim_token_start(&volume_tok, volume_progress, 0, screen_get_anim()?70:1,
+                     ANIM_EASE_EXIT, volume_hidden, volume_panel);
 }
 static void volume_timeout(lv_timer_t *t)
 {
@@ -1571,7 +1564,7 @@ void null_volume_show(int value)
         lv_obj_remove_style_all(volume_slider);
         lv_obj_set_pos(volume_slider, 62, 55);
         lv_obj_set_size(volume_slider, 236, 3);
-        lv_obj_set_ext_click_area(volume_slider, 18);
+        ui_touch_min_rect(volume_slider, UI_TOUCH_MIN);
         lv_slider_set_range(volume_slider, 0, VOL_MAX);
         lv_obj_set_style_bg_color(volume_slider, TC(TEXT_SECONDARY), LV_PART_MAIN);
         lv_obj_set_style_bg_opa(volume_slider, LV_OPA_COVER, LV_PART_MAIN);
@@ -1604,10 +1597,9 @@ void null_volume_show(int value)
     if(lv_obj_has_flag(volume_panel,LV_OBJ_FLAG_HIDDEN))anim_pop_in(volume_panel);
     lv_obj_remove_flag(volume_panel,LV_OBJ_FLAG_HIDDEN);lv_obj_move_foreground(volume_panel);
     if(hidden || reopening){
-        lv_anim_delete(volume_panel,NULL);volume_closing=0;
-        lv_anim_t a;lv_anim_init(&a);lv_anim_set_var(&a,volume_panel);lv_anim_set_exec_cb(&a,volume_x);
-        lv_anim_set_values(&a,hidden?0:volume_progress,1000);lv_anim_set_duration(&a,screen_get_anim()?96:1);
-        lv_anim_set_path_cb(&a,lv_anim_path_ease_out);lv_anim_start(&a);
+        anim_token_bind(&volume_tok, volume_panel, volume_x); volume_closing=0;
+        anim_token_start(&volume_tok, hidden?0:volume_progress, 1000, screen_get_anim()?96:1,
+                         ANIM_EASE_STANDARD, NULL, NULL);
     }
     lv_timer_reset(volume_timer);
     lv_timer_resume(volume_timer);

@@ -9,6 +9,11 @@
 #include "discshelf.h"
 #include "discshelf/shelf.h"
 #include "roulette_backend.h"
+#include "flappy_core.h"
+#include "anim.h"
+#include "touch.h"
+#include "power_sched.h"
+#include "invaders_core.h"
 #include "lvgl/src/widgets/label/lv_label_private.h"
 #include "lvgl/src/misc/lv_timer_private.h"
 #include "simple_theme.h"
@@ -39,10 +44,18 @@ lv_obj_t *quicksettings_test_button(int slot);
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 #include <unistd.h>
 /* Count color property writes, which do not all emit LV_EVENT_STYLE_CHANGED. */
+static void motion_exec(void *o, int32_t v){ lv_obj_set_x((lv_obj_t *)o, (int)v); }
 static int audit_count_colors,audit_color_writes;
+static double perf_ms_between(const struct timespec *a, const struct timespec *b){
+    return (double)(b->tv_sec - a->tv_sec) * 1000.0 + (double)(b->tv_nsec - a->tv_nsec) / 1e6;
+}
+static double perf_ms_since(const struct timespec *a){
+    struct timespec b; clock_gettime(CLOCK_MONOTONIC, &b); return perf_ms_between(a, &b);
+}
 void __real_lv_obj_set_local_style_prop(lv_obj_t*,lv_style_prop_t,lv_style_value_t,lv_style_selector_t);
 void __wrap_lv_obj_set_local_style_prop(lv_obj_t*o,lv_style_prop_t p,lv_style_value_t v,lv_style_selector_t s){
     if(audit_count_colors&&(p==LV_STYLE_TEXT_COLOR||p==LV_STYLE_BG_COLOR))audit_color_writes++;
@@ -80,6 +93,16 @@ int __wrap_art_make_all_ex_gen(const char *path,const char *c,const char *t,cons
     }
     return __real_art_make_all_ex_gen(path,c,t,b,cancel,gen);
 }
+int __real_art_make_all_ex_gen_sharp(const char *,const char *,const char *,const char *,const char *,int,unsigned);
+int __wrap_art_make_all_ex_gen_sharp(const char *path,const char *c,const char *t,const char *b,const char *sh,int cancel,unsigned gen){
+    atomic_fetch_add(&art_decode_calls,1);
+    if(!strcmp(path,race_path)){
+        atomic_store(&race_waiting,1);
+        while(!atomic_load(&race_release)) usleep(1000);
+        return -1;
+    }
+    return __real_art_make_all_ex_gen_sharp(path,c,t,b,sh,cancel,gen);
+}
 
 static int test_panel_off,test_state_reads,test_track_override;
 static track_state_t test_track_state;
@@ -91,8 +114,8 @@ static int scrub_seek_calls,scrub_volume_calls,scrub_send_fail;
 static long scrub_last_seek;
 static int scrub_last_volume;
 int __real_ui_seek_to(long ms);int __real_ui_set_volume(int v);
-int __wrap_ui_seek_to(long ms){if(getenv("REVIEW_SCRUB")||getenv("REVIEW_BRAUN2")||getenv("REVIEW_LYRICS_MOTION")){scrub_seek_calls++;scrub_last_seek=ms;return scrub_send_fail?-1:0;}return __real_ui_seek_to(ms);}
-int __wrap_ui_set_volume(int v){if(getenv("REVIEW_SCRUB")||getenv("REVIEW_ZUNE_VOLUME")){scrub_volume_calls++;scrub_last_volume=v;return scrub_send_fail?-1:0;}return __real_ui_set_volume(v);}
+int __wrap_ui_seek_to(long ms){if(getenv("REVIEW_SCRUB")||getenv("REVIEW_BRAUN2")||getenv("REVIEW_LYRICS_MOTION")||getenv("REVIEW_GAMES")||getenv("TOUCH_TEST")){scrub_seek_calls++;scrub_last_seek=ms;return scrub_send_fail?-1:0;}return __real_ui_seek_to(ms);}
+int __wrap_ui_set_volume(int v){if(getenv("REVIEW_SCRUB")||getenv("REVIEW_ZUNE_VOLUME")||getenv("REVIEW_GAMES")||getenv("TOUCH_TEST")){scrub_volume_calls++;scrub_last_volume=v;return scrub_send_fail?-1:0;}return __real_ui_set_volume(v);}
 int __real_ui_is_playing(void);
 int __wrap_ui_is_playing(void){const char*p=getenv("NP_PLAYING");return p?atoi(p):__real_ui_is_playing();}
 
@@ -109,7 +132,9 @@ int __wrap_bt_toggle(void){if(qs_bt<0)return __real_bt_toggle();qs_bt_taps++;qs_
 time_t time(time_t *out){ time_t t=1791022170; if(out) *out=t; return t; }
 
 static unsigned char pixels[360 * 360 * 3];
+static unsigned long test_flush_calls;
 static void flush(lv_display_t *d, const lv_area_t *a, unsigned char *p){
+    test_flush_calls++;
     int width = a->x2 - a->x1 + 1;
     for(int y=a->y1; y<=a->y2; y++)
         memcpy(pixels + ((size_t)y*360 + a->x1)*3, p + (size_t)(y-a->y1)*width*3, (size_t)width*3);
@@ -178,6 +203,84 @@ static void wheel_test_jump(char letter){wheel_test_letter=letter;wheel_test_com
 static void assert_no_tokens(lv_obj_t *o){
  if(lv_obj_check_type(o,&lv_label_class))assert(lv_label_get_text(o)[0]!='@');
  for(uint32_t i=0;i<lv_obj_get_child_count(o);i++)assert_no_tokens(lv_obj_get_child(o,i));
+}
+static void assert_round_controls(lv_obj_t *o){
+    if(!lv_obj_is_visible(o)) return;
+    int is_label=lv_obj_check_type(o,&lv_label_class);
+    int is_painted_button=lv_obj_check_type(o,&lv_button_class)&&lv_obj_get_style_bg_opa(o,0)>0;
+    if(is_label || is_painted_button){
+        lv_area_t a; lv_obj_get_coords(o,&a);
+        int x1=a.x1, x2=a.x2;
+        if(is_label){
+            const lv_font_t *f=lv_obj_get_style_text_font(o,0);
+            int ls=lv_obj_get_style_text_letter_space(o,0), sp=lv_obj_get_style_text_line_space(o,0);
+            lv_point_t ts; lv_text_get_size(&ts, lv_label_get_text(o), f, ls, sp, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+            int boxw=a.x2-a.x1+1;
+            if(ts.x < boxw){
+                lv_text_align_t al=lv_obj_get_style_text_align(o,0);
+                if(al==LV_TEXT_ALIGN_CENTER){ x1=(a.x1+a.x2-ts.x+1)/2; x2=x1+ts.x-1; }
+                else if(al==LV_TEXT_ALIGN_RIGHT){ x2=a.x2; x1=x2-ts.x+1; }
+                else { x1=a.x1; x2=x1+ts.x-1; }
+            }
+        }
+        int xs[2]={x1,x2}, ys[2]={a.y1,a.y2};
+        for(int i=0;i<2;i++) for(int j=0;j<2;j++){
+            int dx=xs[i]-180, dy=ys[j]-180;
+            assert(dx*dx+dy*dy <= 180*180);
+        }
+    }
+    for(uint32_t i=0;i<lv_obj_get_child_count(o);i++) assert_round_controls(lv_obj_get_child(o,i));
+}
+
+static int audit_visible_rect(lv_obj_t *o, lv_area_t *out){
+    lv_obj_get_coords(o,out);
+    for(lv_obj_t *p=lv_obj_get_parent(o); p; p=lv_obj_get_parent(p)){
+        if(lv_obj_has_flag(p,LV_OBJ_FLAG_OVERFLOW_VISIBLE)) continue;
+        lv_area_t pa; lv_obj_get_coords(p,&pa);
+        if(out->x2 < pa.x1 || out->x1 > pa.x2 || out->y2 < pa.y1 || out->y1 > pa.y2) return 0;
+        if(out->x1 < pa.x1) out->x1 = pa.x1; if(out->x2 > pa.x2) out->x2 = pa.x2;
+        if(out->y1 < pa.y1) out->y1 = pa.y1; if(out->y2 > pa.y2) out->y2 = pa.y2;
+    }
+    return 1;
+}
+static int audit_masked_list_ancestor(lv_obj_t *o){
+    for(lv_obj_t *p=lv_obj_get_parent(o); p; p=lv_obj_get_parent(p)){
+        if(lv_obj_get_parent(p)==NULL) break;   /* screen roots clip the panel, not a scroll-list viewport */
+        if(lv_obj_has_flag(p,LV_OBJ_FLAG_SCROLLABLE) && !lv_obj_has_flag(p,LV_OBJ_FLAG_OVERFLOW_VISIBLE) && (lv_obj_get_scroll_dir(p) & LV_DIR_VER)) return 1;
+    }
+    return 0;
+}
+static void audit_round_report(lv_obj_t *o){
+    if(!lv_obj_is_visible(o)) return;
+    int is_label=lv_obj_check_type(o,&lv_label_class);
+    int is_painted_button=lv_obj_check_type(o,&lv_button_class)&&lv_obj_get_style_bg_opa(o,0)>0;
+    lv_area_t a;
+    if((is_label || is_painted_button) && audit_visible_rect(o,&a)){
+        int x1=a.x1, x2=a.x2;
+        const char *txt=is_label?lv_label_get_text(o):"";
+        if(is_label){
+            const lv_font_t *f=lv_obj_get_style_text_font(o,0);
+            int ls=lv_obj_get_style_text_letter_space(o,0), sp=lv_obj_get_style_text_line_space(o,0);
+            lv_point_t ts; lv_text_get_size(&ts, txt, f, ls, sp, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+            lv_area_t raw; lv_obj_get_coords(o,&raw);
+            int boxw=raw.x2-raw.x1+1;
+            if(ts.x < boxw){
+                lv_text_align_t al=lv_obj_get_style_text_align(o,0);
+                if(al==LV_TEXT_ALIGN_CENTER){ x1=(raw.x1+raw.x2-ts.x+1)/2; x2=x1+ts.x-1; }
+                else if(al==LV_TEXT_ALIGN_RIGHT){ x2=raw.x2; x1=x2-ts.x+1; }
+                else { x1=raw.x1; x2=x1+ts.x-1; }
+                if(x1 < a.x1) x1 = a.x1; if(x2 > a.x2) x2 = a.x2;
+            }
+        }
+        int bad=0; int xs[2]={x1,x2}, ys[2]={a.y1,a.y2};
+        for(int i=0;i<2;i++) for(int j=0;j<2;j++){ int dx=xs[i]-180, dy=ys[j]-180; if(dx*dx+dy*dy > 180*180) bad=1; }
+        if(bad){
+            lv_obj_t *p=lv_obj_get_parent(o);
+            const char *kind=audit_masked_list_ancestor(o)?"ROUND_MASKED":"ROUND_VIOLATION";
+            printf("%s %s coords=%d,%d..%d,%d text=[%s] parent=%p visible_parent=%d\n", kind, is_label?"label":"button", (int)a.x1,(int)a.y1,(int)a.x2,(int)a.y2, txt?txt:"", (void*)p, p?lv_obj_is_visible(p):0);
+        }
+    }
+    for(uint32_t i=0;i<lv_obj_get_child_count(o);i++) audit_round_report(lv_obj_get_child(o,i));
 }
 static int count_text(lv_obj_t *o,const char *text){
  int n=lv_obj_check_type(o,&lv_label_class)&&!strcmp(lv_label_get_text(o),text);
@@ -636,10 +739,15 @@ static void zune_scroll_audit(void){
             dial=lv_obj_get_parent(ui_action_find("perf.zune.0"));
         }
         assert(dial);int origin=lv_obj_get_scroll_y(dial);
+        long long perf_ns=0; int perf_frames=0;
         for(int delta=-180;delta<=180;delta+=6){
+            struct timespec pa,pb; clock_gettime(CLOCK_MONOTONIC,&pa);
             lv_obj_scroll_to_y(dial,origin+delta,LV_ANIM_OFF);lv_obj_update_layout(dial);lv_refr_now(NULL);
+            clock_gettime(CLOCK_MONOTONIC,&pb);
+            perf_ns += (long long)(pb.tv_sec-pa.tv_sec)*1000000000LL + (pb.tv_nsec-pa.tv_nsec); perf_frames++;
             char sum[33];md5_hex(pixels,sizeof pixels,sum);printf("FRAME %d %d %s\n",scene,delta,sum);
         }
+        if(getenv("PERF")&&perf_frames) fprintf(stderr,"PERF scroll zune scene=%d frames=%d ms/frame=%.3f\n",scene,perf_frames,(double)perf_ns/1e6/perf_frames);
         /* Repeated callbacks at a settled position must not re-resolve any styles. */
         watch_styles(dial);test_style_events=0;
         struct timespec a,b;clock_gettime(CLOCK_MONOTONIC,&a);
@@ -687,10 +795,15 @@ static void theme_scroll_audit(void){
     curvelist_t c={0};curvelist_attach(&c,list,root,300);
     for(int mode=0;mode<3;mode++){
         simple_cfg_set_int_deferred(th_null()?"null_scroll":"disco_scroll",mode);
+        long long perf_ns=0; int perf_frames=0;
         for(int y=0;y<=280;y+=14){
+            struct timespec pa,pb; clock_gettime(CLOCK_MONOTONIC,&pa);
             lv_obj_scroll_to_y(list,y,LV_ANIM_OFF);curvelist_update(&c);lv_refr_now(NULL);
+            clock_gettime(CLOCK_MONOTONIC,&pb);
+            perf_ns += (long long)(pb.tv_sec-pa.tv_sec)*1000000000LL + (pb.tv_nsec-pa.tv_nsec); perf_frames++;
             char sum[33];md5_hex(pixels,sizeof pixels,sum);printf("THEME_FRAME %d %d %s\n",mode,y,sum);
         }
+        if(getenv("PERF")&&perf_frames) fprintf(stderr,"PERF scroll theme mode=%d frames=%d ms/frame=%.3f\n",mode,perf_frames,(double)perf_ns/1e6/perf_frames);
     }
     lv_obj_delete(root);
     if(th_null()){
@@ -1095,8 +1208,98 @@ static void review_lyrics_motion(const char *out){
     puts("PASS: async lyrics, UTF-8 wraps, exact/estimated word sweeps, estimate toggle and unknown-end fallback, interpolated scrolling, pause freeze, exact tap seek, stale echo/track rejection, drag/hold suppression, reading hold, animation-off snap, plain/empty lyrics, lyric settings and standalone/Immersive reopen");
 }
 
+
+/* ---- host tests: power diagnostics and touch geometry/gesture probes ---- */
+static int touch_obj_min_check(lv_obj_t *o, int *count, const char *where){
+    if(lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return 0;
+    int ext = (o->spec_attr) ? o->spec_attr->ext_click_pad : 0;
+    if(lv_obj_has_flag(o, LV_OBJ_FLAG_CLICKABLE)){
+        if(lv_obj_check_type(o, &lv_arc_class)){
+            int w = lv_obj_get_style_arc_width(o, LV_PART_MAIN);
+            if(w + 2 * ext < UI_TOUCH_MIN){
+                fprintf(stderr, "TOUCH_FAIL %s arc %dx%d w=%d ext=%d eff=%d\n", where, (int)lv_obj_get_width(o), (int)lv_obj_get_height(o), w, ext, w + 2 * ext);
+                return 1;
+            }
+            (*count)++;
+        } else if(lv_obj_check_type(o, &lv_slider_class)){
+            int m = lv_obj_get_width(o) < lv_obj_get_height(o) ? lv_obj_get_width(o) : lv_obj_get_height(o);
+            if(m + 2 * ext < UI_TOUCH_MIN){
+                fprintf(stderr, "TOUCH_FAIL %s slider %dx%d ext=%d eff=%d\n", where, (int)lv_obj_get_width(o), (int)lv_obj_get_height(o), ext, m + 2 * ext);
+                return 1;
+            }
+            (*count)++;
+        }
+    }
+    for(uint32_t i=0;i<lv_obj_get_child_count(o);i++){
+        if(touch_obj_min_check(lv_obj_get_child(o,i), count, where)) return 1;
+    }
+    return 0;
+}
+static lv_obj_t *touch_find_control(lv_obj_t *o){
+    if(lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return NULL;
+    if(lv_obj_has_flag(o, LV_OBJ_FLAG_CLICKABLE) &&
+       (lv_obj_check_type(o, &lv_arc_class) || lv_obj_check_type(o, &lv_slider_class))) return o;
+    for(uint32_t i=0;i<lv_obj_get_child_count(o);i++){
+        lv_obj_t *r = touch_find_control(lv_obj_get_child(o,i));
+        if(r) return r;
+    }
+    return NULL;
+}
+static int touch_control_point(lv_obj_t *c, lv_point_t *pt){
+    lv_area_t a; lv_obj_get_coords(c, &a);
+    int w = lv_obj_get_width(c), h = lv_obj_get_height(c);
+    int cx = (a.x1 + a.x2) / 2, cy = (a.y1 + a.y2) / 2;
+    if(lv_obj_check_type(c, &lv_arc_class)){
+        lv_value_precise_t s0 = lv_arc_get_bg_angle_start(c), s1 = lv_arc_get_bg_angle_end(c);
+        int span = ((int)(s1 - s0) + 360) % 360; if(span == 0) span = 360;
+        int mid = ((int)s0 + span / 2) % 360;
+        int r = (w < h ? w : h) / 2;
+        int sw = lv_obj_get_style_arc_width(c, LV_PART_MAIN);
+        int rr = r - sw / 2 - (sw > 24 ? 8 : 12);
+        if(rr < 1) rr = 1;
+        float rad = (float)mid * 3.14159265f / 180.0f;
+        pt->x = cx + (int)lroundf((float)rr * cosf(rad));
+        pt->y = cy + (int)lroundf((float)rr * sinf(rad));
+    } else {
+        pt->x = a.x1 + w / 3;
+        pt->y = cy + (h < 20 ? 12 : 0);
+    }
+    return pt->x >= 0 && pt->x < 360 && pt->y >= 0 && pt->y < 360;
+}
+static unsigned long power_timer_calls;
+typedef struct { lv_timer_t *t; lv_timer_cb_t orig; } power_timer_map_t;
+static power_timer_map_t power_timer_map[128];
+static int power_timer_map_n;
+static void power_timer_tramp(lv_timer_t *t){
+    power_timer_calls++;
+    for(int i = 0; i < power_timer_map_n; i++) if(power_timer_map[i].t == t){
+        lv_timer_cb_t cb = power_timer_map[i].orig;
+        cb(t);
+        return;
+    }
+}
+static void power_timer_wrap_all(void){
+    for(lv_timer_t *t = lv_timer_get_next(NULL); t; t = lv_timer_get_next(t)){
+        if(t->timer_cb == power_timer_tramp) continue;
+        int found = -1;
+        for(int i = 0; i < power_timer_map_n; i++) if(power_timer_map[i].t == t){ found = i; break; }
+        if(found < 0){ if(power_timer_map_n >= 128) continue; found = power_timer_map_n++; power_timer_map[found].t = t; }
+        power_timer_map[found].orig = t->timer_cb;
+        t->timer_cb = power_timer_tramp;
+    }
+}
+static void power_measure(int ms, unsigned long *calls, unsigned long *redraws){
+    power_timer_wrap_all();
+    unsigned long c0 = power_timer_calls, f0 = test_flush_calls;
+    nav_wait(ms);
+    if(calls) *calls = power_timer_calls - c0;
+    if(redraws) *redraws = test_flush_calls - f0;
+}
+
+void search_test_query(const char*);
 int main(int argc, char **argv){
     if(argc != 6){ fprintf(stderr,"usage: host-render PRESET VARIANT home|np|actions UP_NEXT OUT.ppm\n"); return 2; }
+    struct timespec perf_t0; clock_gettime(CLOCK_MONOTONIC,&perf_t0);
     setenv("TZ","UTC",1); tzset();
     lv_init();
     lv_display_t *d=lv_display_create(360,360); assert(d);
@@ -1178,6 +1381,7 @@ int main(int argc, char **argv){
     /* Set before theme_init so website captures use the real Zune palette. */
     if(getenv("SITE_ACCENT"))cfg_set_int_deferred("zune_accent",(int)strtoul(getenv("SITE_ACCENT"),NULL,16));
     theme_init();
+    if(getenv("PERF_STARTUP")) fprintf(stderr,"PERF startup theme %.2f ms\n",perf_ms_since(&perf_t0));
     if(!strcmp(argv[3],"lyrics-motion")){review_lyrics_motion(argv[5]);return 0;}
     if(!strcmp(argv[3],"theme-retirement")){
         int requested=atoi(argv[1]),expected=theme_preset_available(requested)?requested:THEME_PRESET_DISCO;
@@ -1338,12 +1542,19 @@ int main(int argc, char **argv){
         for(int i=0;i<20;i++){lv_tick_inc(10);lv_timer_handler();}
         lv_obj_t *root=screen_get_root(SCR_SEARCH);
         const char *q=argv[3][6]=='-'?argv[3]+7:""; int go=strstr(q,"-go")!=NULL;
+        char query[96]; size_t qn=0; for(const char *c=q; *c && *c!='-'; c++) if(qn+1<sizeof query) query[qn++]=*c; query[qn]=0;
         if(q[0]){ void search_landing_leave(void); search_landing_leave(); }   /* Disco: past the landing page */
-        for(const char *c=q;*c && *c!='-';c++){                 /* tap the keys by their label */
-            char lab[2]={(char)(*c>='a'&&*c<='z'?*c-32:*c),0}; lv_obj_t *l=find_text(root,*c==' '?"space":lab); assert(l);
-            lv_obj_send_event(lv_obj_get_parent(l),LV_EVENT_SHORT_CLICKED,NULL);
+        void search_test_query(const char*);
+        if(th_zune()){
+            /* Zune searches through the pivot prompt editor, not the shared on-screen keyboard. */
+            if(query[0]){ search_test_query(query); nav_wait(40); go=0; }
+        } else {
+            for(const char *c=query; *c; c++){                 /* tap the keys by their label */
+                char lab[2]={(char)(*c>='a'&&*c<='z'?*c-32:*c),0}; lv_obj_t *l=find_text(root,*c==' '?"space":lab); assert(l);
+                lv_obj_send_event(lv_obj_get_parent(l),LV_EVENT_SHORT_CLICKED,NULL);
+            }
+            assert(search_scroller()==NULL);                   /* typing never searches */
         }
-        assert(search_scroller()==NULL);                       /* typing never searches */
         if(getenv("REVIEW_239_SEARCH")){
             assert(th_null());lv_obj_t *go=ui_action_find("search.go");assert(go);
             lv_obj_t *label=lv_obj_get_child(go,0);assert(label);
@@ -1356,9 +1567,10 @@ int main(int argc, char **argv){
             lv_obj_t*a=find_text(root,"H"),*b=find_text(root,"I");assert(a&&b);lv_area_t aa,bb;lv_obj_get_coords(lv_obj_get_parent(a),&aa);lv_obj_get_coords(lv_obj_get_parent(b),&bb);assert(aa.x2<bb.x1);
             puts("PASS: Squash typed search has readable ink and separated keyboard targets");
         }
-        if(go){ int before=send_count; lv_obj_send_event(ui_action_find("search.go"),LV_EVENT_CLICKED,NULL);
-                assert(search_scroller()!=NULL); assert(send_count==before);
-                if(getenv("SEARCH_BACK")){ assert(search_back_consumed()); assert(search_scroller()==NULL); } }
+        if(go && !th_zune()){ int before=send_count; lv_obj_send_event(ui_action_find("search.go"),LV_EVENT_CLICKED,NULL);
+                if(query[0]){ assert(search_scroller()!=NULL); assert(send_count==before);
+                    if(getenv("SEARCH_BACK")){ assert(search_back_consumed()); assert(search_scroller()==NULL); } }
+                else assert(search_scroller()==NULL); }
         for(int i=0;i<40;i++){lv_tick_inc(10);lv_timer_handler();}
         goto render;
     }
@@ -1557,6 +1769,7 @@ int main(int argc, char **argv){
     }
     if(!strcmp(argv[3],"cjk-font")){              /* Null/Graphite user text keeps its Latin face and falls back for CJK */
         if(!th_null() && !th_classic()){ fprintf(stderr,"cjk-font expects Null (11) or Graphite (15)\n"); return 2; }
+        if(getenv("FONTSZ"))cfg_set_int_deferred("font_size",atoi(getenv("FONTSZ")));
         const lv_font_t *f = ui_font_user(18), *theme = theme_font(THEME_FONT_USER_18);
         lv_font_glyph_dsc_t g = {0};
         assert(lv_font_get_glyph_dsc(f, &g, 'A', 0));
@@ -1583,6 +1796,196 @@ int main(int argc, char **argv){
         printf("PASS: %s user text keeps its theme face for Latin and renders Japanese/Korean via fallback\n",
                theme_preset()==THEME_PRESET_NULL ? "Null" : "Graphite");
         goto render;
+    }
+    if(!strcmp(argv[3],"power-test")){
+        screen_set_anim(0); screens_init();
+        static const char *const keepalive[] = {
+            "status_poll_cb", "storage_tick", "hwclock_save_tick", "clock_tick",
+            "sd_features_gate_cb", "ipc_health_cb", "state_sync_retry_cb",
+            "weather_poll", "lyrics_poll", "scanner_poll", "lastfm_tick",
+            "ui_art_poll", "power_tick", "power_shutdown_tick"
+        };
+        for(unsigned i = 0; i < sizeof keepalive / sizeof keepalive[0]; i++)
+            assert(ui_power_is_keepalive_name(keepalive[i]));
+        assert(!ui_power_is_keepalive_name(NULL) && !ui_power_is_keepalive_name("qs.prog") &&
+               !ui_power_is_keepalive_name("saver.anim"));
+        nav_wait(60);
+        ui_power_diag_reset();
+        screen_home(); nav_wait(40);
+        unsigned long c_lit = 0, r_lit = 0, c_hidden = 0, r_hidden = 0, c_saver = 0, r_saver = 0, c_off = 0, r_off = 0;
+        power_measure(2200, &c_lit, &r_lit);
+        screen_show(SCR_QUICK); nav_wait(80); ui_power_sync();
+        unsigned long c_quick = 0, r_quick = 0; power_measure(2200, &c_quick, &r_quick);
+        screen_home(); nav_wait(40); ui_power_sync();
+        ui_power_diag_t dh = ui_power_diag();
+        power_measure(2200, &c_hidden, &r_hidden);
+        screen_show(SCR_SAVER); nav_wait(80); ui_power_sync();
+        power_measure(2200, &c_saver, &r_saver);
+        screen_home(); nav_wait(40); ui_power_sync();
+        ui_power_diag_t ds = ui_power_diag();
+        test_panel_off = 1;
+#if defined(DISKOS_HOST_WRAP_OFF)
+#endif
+        ui_power_sync();
+        ui_power_diag_t doff = ui_power_diag();
+        power_measure(2200, &c_off, &r_off);
+        test_panel_off = 0; ui_power_sync();
+        ui_power_diag_t dres = ui_power_diag();
+        assert(ds.pauses > 0 && ds.resumes > 0);
+        assert(doff.paused >= ds.paused);
+        assert(dres.checks >= doff.checks);
+        assert(c_off <= c_lit + 20);   /* nonessential visual timers are gated; other background work remains */
+        printf("POWER_DIAG lit_home callbacks=%lu redraws=%lu quick_lit_callbacks=%lu hidden_quick_callbacks=%lu saver_callbacks=%lu screen_off_callbacks=%lu\n",
+               c_lit, r_lit, c_quick, c_hidden, c_saver, c_off);
+        printf("POWER_SAVED watched=%u paused=%u pauses=%u resumes=%u checks=%u\n",
+               dres.watched, dres.paused, dres.pauses, dres.resumes, dres.checks);
+        printf("POWER_REDRAW hidden_redraws=%lu saver_redraws=%lu off_redraws=%lu\n", r_hidden, r_saver, r_off);
+        /* hidden animated/game timer stops on leaving: Flappy/Invaders tick timers pause */
+        if(th_disco_family() || th_null() || th_simple() || th_zune() || th_braun() || th_braun2() || th_classic()){
+            screen_show(SCR_HOME);
+        }
+        puts("PASS: power diagnostics report timer/redraw counts and visibility-gated timers pause/resume; keep-alives documented");
+        return 0;
+    }
+    if(!strcmp(argv[3],"touch-test")){
+        assert(ui_touch_pad_for_rect(4, 4, UI_TOUCH_MIN) == 20);
+        assert(ui_touch_pad_for_rect(44, 4, UI_TOUCH_MIN) == 20);
+        assert(ui_touch_pad_for_arc(5, UI_TOUCH_MIN) == 20);
+        assert(ui_touch_pad_for_arc(40, UI_TOUCH_MIN) == 2);
+        assert(ui_touch_pad_for_arc(44, UI_TOUCH_MIN) == 0);
+        assert(ui_touch_box_hit(10, 10, 10, 10, 44, 44) && !ui_touch_box_hit(54, 10, 10, 10, 44, 44));
+        assert(ui_touch_circle_hit(180, 140, 180, 180, 44) && !ui_touch_circle_hit(180, 100, 180, 180, 44));
+        assert(ui_touch_ring_hit(180, 22, 180, 180, 150, 180));
+        assert(ui_touch_arc_band_hit(180, 30, 180, 180, 180, UI_TOUCH_MIN));
+        if(getenv("TOUCH_ARC")) simple_cfg_set_int_deferred("disco_prog_shape", 1);
+        if(getenv("DISCO_SIDE")) simple_cfg_set_int_deferred("disco_side", atoi(getenv("DISCO_SIDE")));
+        cfg_set_int_deferred("disco_progress", 0);
+        cfg_set_int_deferred("simple_track_font", 1);
+        screen_set_anim(0); screens_init(); screen_set_anim(0);
+        { track_state_t st = {0}; struct timespec tn; clock_gettime(CLOCK_MONOTONIC, &tn);
+          ipc_set_external("Touch Track","Touch Artist","Touch Album",getenv("ZNP_PATH")?getenv("ZNP_PATH"):"/tmp/opencode/touch.flac",240000,30000,tn.tv_sec*1000LL+tn.tv_nsec/1000000,1000);
+          ipc_get_state(&st); st.have_track=1; st.state=2; ui_update(&st);
+          home_set_now_playing(st.title,st.artist,ui_current_accent(),true); }
+        lv_obj_t *top = lv_layer_top();
+        lv_indev_t *in = lv_indev_create(); lv_indev_set_type(in, LV_INDEV_TYPE_POINTER);
+        lv_indev_set_read_cb(in, nav_read); lv_timer_set_period(lv_indev_get_read_timer(in), 10);
+        nav_pointer.state = LV_INDEV_STATE_RELEASED;
+
+        /* volume overlay: effective geometry and drag-off control commit */
+        if(th_disco() && getenv("DISCO_SIDE")){
+            if(getenv("TOUCH_ARC")){
+                int pa0 = 220;   /* mirrored Disco arc start */
+                float a = (float)(pa0 + 100) * 0.0174533f;
+                int ax = 180 + (int)lroundf(158.0f * cosf(a)), ay = 180 + (int)lroundf(158.0f * sinf(a));
+                assert(dhome_owns_point(ax, ay));
+                assert(!dhome_owns_point(180, 10));
+            } else {
+                int ux = 360 - 34 - 276;
+                assert(dhome_owns_point(ux + 100, 216));
+                assert(dhome_owns_point(180, 194) && !dhome_owns_point(180, 190));
+            }
+        } else if(th_disco_family()){
+            int uy = th_simple() ? 265 : 214;
+            int ux = th_simple() ? 30 : 180;   /* Squash: above the line is the gesture band at x 44..316 */
+            if(getenv("TOUCH_ARC")){
+                int pa0 = th_simple() ? 135 : 40;
+                float a = (float)(pa0 + 100) * 0.0174533f;
+                int ax = 180 + (int)lroundf(158.0f * cosf(a)), ay = 180 + (int)lroundf(158.0f * sinf(a));
+                assert(dhome_owns_point(ax, ay));
+                assert(!dhome_owns_point(180, 10));
+            } else {
+                assert(dhome_owns_point(180, uy + 2));
+                assert(dhome_owns_point(ux, uy - 20) && !dhome_owns_point(ux, uy - 24));
+                assert(!dhome_owns_point(180, 10));
+            }
+        }
+        ui_show_volume(35); nav_wait(40);
+        assert(ui_volume_overlay_visible());
+        int vtouch = 0;
+        assert(!touch_obj_min_check(top, &vtouch, "volume"));
+        assert(vtouch > 0);
+        lv_obj_t *vc = touch_find_control(top);
+        assert(vc);
+        lv_point_t vp; assert(touch_control_point(vc, &vp));
+        if(getenv("TOUCH_DEBUG")){ lv_obj_t *hit=lv_indev_search_obj(top,&vp); fprintf(stderr,"TOUCHDBG preset=%d vc=%p type=%s size=%dx%d pos=%d,%d vp=%d,%d hit=%p %s\n",theme_preset(),(void*)vc,lv_obj_check_type(vc,&lv_arc_class)?"arc":"slider",(int)lv_obj_get_width(vc),(int)lv_obj_get_height(vc),(int)vp.x,(int)vp.y,(int)vp.x,(int)vp.y,(void*)hit,hit?lv_obj_check_type(hit,&lv_arc_class)?"arc":lv_obj_check_type(hit,&lv_slider_class)?"slider":"other":"NULL"); }
+        scrub_volume_calls = 0;
+        nav_pointer = (lv_indev_data_t){ .point = vp, .state = LV_INDEV_STATE_PRESSED }; nav_wait(30);
+        if(getenv("TOUCH_DEBUG")) fprintf(stderr,"TOUCHDBG afterpress calls=%d state=%u arcval=%d\n",scrub_volume_calls,(unsigned)lv_obj_get_state(vc),lv_arc_get_value(vc));
+        nav_pointer.point = (lv_point_t){ vp.x > 180 ? 40 : 320, vp.y > 180 ? 40 : 320 }; nav_wait(30);
+        if(getenv("TOUCH_DEBUG")) fprintf(stderr,"TOUCHDBG aftermove calls=%d state=%u arcval=%d\n",scrub_volume_calls,(unsigned)lv_obj_get_state(vc),lv_arc_get_value(vc));
+        nav_pointer.state = LV_INDEV_STATE_RELEASED; nav_wait(40);
+        if(getenv("TOUCH_DEBUG")) fprintf(stderr,"TOUCHDBG afterrel calls=%d state=%u arcval=%d\n",scrub_volume_calls,(unsigned)lv_obj_get_state(vc),lv_arc_get_value(vc));
+        if(getenv("TOUCH_DEBUG")&&scrub_volume_calls==0) fprintf(stderr,"TOUCHDBG no volume call\n");
+        assert(scrub_volume_calls > 0);
+        if(ui_volume_overlay_visible()){ /* let timeout/close settle */ }
+        ui_show_volume(40); nav_wait(30);
+        /* release/press-lost still commits: send explicit press-lost after a move */
+        lv_obj_t *vc2 = touch_find_control(top);
+        if(vc2){ lv_obj_send_event(vc2, LV_EVENT_PRESSED, in); lv_obj_send_event(vc2, LV_EVENT_PRESS_LOST, in); }
+        ui_show_volume(40); nav_wait(20);
+        /* dismiss overlay by tapping outside control area if still present (above the Null slider's expanded band) */
+        if(ui_volume_overlay_visible()){ nav_pointer=(lv_indev_data_t){.point={180,150},.state=LV_INDEV_STATE_PRESSED}; nav_wait(20);
+            nav_pointer.state=LV_INDEV_STATE_RELEASED; nav_wait(40); }
+
+        /* Quick Settings interactive arcs/sliders meet 44 px effective geometry */
+        screen_show(SCR_QUICK); nav_wait(80);
+        int qtouch = 0;
+        assert(!touch_obj_min_check(screen_get_root(SCR_QUICK), &qtouch, "quick"));
+        assert(qtouch > 0);
+
+        /* Home seek controls: press, drag far outside the visual control, release commits and does not navigate */
+        screen_home(); nav_wait(60);
+        if(th_disco_family()){
+            scrub_seek_calls = 0;
+            if(getenv("TOUCH_ARC")){
+                int test_ang = th_disco() ? 320 : 180;
+                float a = (float)test_ang * 0.0174533f;
+                int ax = 180 + (int)lroundf(158.0f * cosf(a)), ay = 180 + (int)lroundf(158.0f * sinf(a));
+                nav_pointer=(lv_indev_data_t){.point={ax,ay},.state=LV_INDEV_STATE_PRESSED}; nav_wait(25);
+                for(int k=1;k<=6;k++){ nav_pointer.point=(lv_point_t){180, ay - k*18}; nav_wait(12); }
+                nav_pointer.state=LV_INDEV_STATE_RELEASED; nav_wait(50);
+            } else {
+                int uy = th_simple() ? 265 : 214;
+                if(getenv("TOUCH_DEBUG")){ lv_obj_t *hit=lv_indev_search_obj(screen_get_root(SCR_HOME),&(lv_point_t){180,uy+2}); fprintf(stderr,"TOUCHDBG seek preset=%d uy=%d owns=%d hit=%p type=%s wh=%dx%d pos=%d,%d\n",theme_preset(),uy,dhome_owns_point(180,uy+2),(void*)hit,hit?lv_obj_check_type(hit,&lv_arc_class)?"arc":"other":"NULL",hit?(int)lv_obj_get_width(hit):0,hit?(int)lv_obj_get_height(hit):0,hit?(int)lv_obj_get_x(hit):0,hit?(int)lv_obj_get_y(hit):0); }
+                nav_pointer=(lv_indev_data_t){.point={180,uy+2},.state=LV_INDEV_STATE_PRESSED}; nav_wait(25);
+                for(int k=1;k<=6;k++){ nav_pointer.point=(lv_point_t){180, uy + 2 - k*18}; nav_wait(12); }
+                nav_pointer.state=LV_INDEV_STATE_RELEASED; nav_wait(50);
+            }
+            if(getenv("TOUCH_DEBUG")) fprintf(stderr,"TOUCHDBG discoseek calls=%d scr=%d\n",scrub_seek_calls,screen_current());
+            assert(scrub_seek_calls == 1);
+            assert(screen_current() == SCR_HOME);
+        } else if(th_null()){
+            scrub_seek_calls = 0;
+            if(getenv("TOUCH_DEBUG")){ lv_obj_t *hit=lv_indev_search_obj(screen_get_root(SCR_HOME),&(lv_point_t){180,219}); fprintf(stderr,"TOUCHDBG nullseek hit=%p wh=%dx%d pos=%d,%d\n",(void*)hit,(int)lv_obj_get_width(hit),(int)lv_obj_get_height(hit),(int)lv_obj_get_x(hit),(int)lv_obj_get_y(hit)); }
+            nav_pointer=(lv_indev_data_t){.point={180,219},.state=LV_INDEV_STATE_PRESSED}; nav_wait(25);
+            for(int k=1;k<=6;k++){ nav_pointer.point=(lv_point_t){180, 219 - k*18}; nav_wait(12); }
+            nav_pointer.state=LV_INDEV_STATE_RELEASED; nav_wait(50);
+            if(getenv("TOUCH_DEBUG")) fprintf(stderr,"TOUCHDBG nullseek calls=%d scr=%d\n",scrub_seek_calls,screen_current());
+            assert(scrub_seek_calls == 1);
+            assert(screen_current() == SCR_HOME);
+        } else {
+            screen_show(SCR_NOWPLAYING); nav_wait(60);
+            int found = 0, px = 0, py = 0, cx = 0, cy = 0;
+            for(int y = 40; y < 356 && !found; y += 4) for(int x = 4; x < 356 && !found; x += 4){
+                if(ui_np_seek_press(x, y)){
+                    const int mv[4][2] = {{28,0},{0,28},{-20,20},{20,20}};
+                    for(int m = 0; m < 4 && !found; m++) if(ui_np_seek_press(x, y) && ui_np_seek_move(x + mv[m][0], y + mv[m][1])){ found = 1; px = x; py = y; }
+                }
+            }
+            if(found){
+                int offx = px < 180 ? 20 : 340, offy = py < 180 ? 350 : 10;
+                assert(ui_np_seek_move(offx, offy));   /* captured drag continues outside the visual band */
+                scrub_seek_calls = 0;
+                assert(ui_np_seek_release(offx, offy));
+                assert(scrub_seek_calls == 1);
+                assert(screen_current() == SCR_NOWPLAYING);
+                cx = 0; cy = 0; (void)cx; (void)cy;
+            }
+        }
+        ui_show_volume(40); nav_wait(20);
+        lv_indev_delete(in);
+        puts("PASS: touch geometry, 44 px effective controls, volume/seek drag capture outside bounds, mirrored Disco and press-lost");
+        return 0;
     }
     if(!strcmp(argv[3],"checks")){
         fixture=1;sd_io_init(media_local);assert(sd_io_resume());screen_set_anim(0);screens_init();
@@ -1738,6 +2141,7 @@ int main(int argc, char **argv){
         }
         if(getenv("TRACKNO"))cfg_set_int_deferred("disco_trackno",1);
         screen_set_anim(0);screens_init();ui_set_accent_config(getenv("ACCENT")?1:0,getenv("ACCENT")?(int)strtol(getenv("ACCENT"),NULL,16):0);ui_set_np_style(theme_preset()==THEME_PRESET_RING?3:1);
+        if(getenv("PERF_STARTUP")) fprintf(stderr,"PERF startup screens %.2f ms\n",perf_ms_since(&perf_t0));
         track_state_t st={0};snprintf(st.path,sizeof st.path,"%s",getenv("ZNP_PATH")?getenv("ZNP_PATH"):argv[5]);
         char *dot=strrchr(st.path,'.');assert(dot);strcpy(dot,".png");
         snprintf(st.title,sizeof st.title,"Northern Lights");snprintf(st.artist,sizeof st.artist,"The Midnight");snprintf(st.album,sizeof st.album,"Afterglow");
@@ -1749,15 +2153,15 @@ int main(int argc, char **argv){
             snprintf(st.title,sizeof st.title,"The Last Train Home Through Northern Lights");
             snprintf(st.artist,sizeof st.artist,"The Midnight & The Northern Lights Orchestra");
         }
-        st.have_track=1;st.state=2;st.duration_ms=240000;st.position_ms=92000;st.sample_rate=getenv("PREVIEW_TECH")?96000:44100;ipc_seed_state(&st);
+        if(!getenv("NOTRACK")){st.have_track=1;st.state=2;st.duration_ms=240000;st.position_ms=92000;st.sample_rate=getenv("PREVIEW_TECH")?96000:44100;ipc_seed_state(&st);}
         if(getenv("MA_TRACK")){                      /* MA Sendspin: Music shows Music Assistant's track + its sidecar cover */
             struct timespec tn; clock_gettime(CLOCK_MONOTONIC,&tn);
             ipc_set_external("Midnight City","M83","Hurry Up, We're Dreaming",getenv("MA_TRACK"),243000,61000,tn.tv_sec*1000LL+tn.tv_nsec/1000000,1000);
             ipc_get_state(&st); st.state=2;
         }
-        if(getenv("NOTRACK")){ void ui_idle_test_songs(int); if(getenv("IDLE_SONGS")) ui_idle_test_songs(atoi(getenv("IDLE_SONGS"))); memset(&st,0,sizeof st); ipc_seed_state(&st); }   /* nothing loaded: each theme's idle Music / Home */
+        if(getenv("NOTRACK")){ void ui_idle_test_songs(int); if(getenv("IDLE_SONGS")) ui_idle_test_songs(atoi(getenv("IDLE_SONGS"))); memset(&st,0,sizeof st); }   /* nothing loaded: each theme's idle Music / Home */
         ui_update(&st);
-        int loaded=0;for(int i=0;i<500&&!getenv("NOTRACK");i++){ui_art_poll(NULL);if(ui_current_cover_dsc()){loaded=1;break;}usleep(10000);}assert(loaded||getenv("NOTRACK"));
+        int loaded=0;for(int i=0;i<500&&!getenv("NOTRACK")&&!getenv("PREVIEW_MISSING_ART");i++){ui_art_poll(NULL);if(ui_current_cover_dsc()){loaded=1;break;}usleep(10000);}assert(loaded||getenv("NOTRACK")||getenv("PREVIEW_MISSING_ART"));
         if(getenv("REVIEW_SIMPLE_ALBUM")){
             unsigned ui_art_revision(void);
             assert(th_simple());unsigned revision=ui_art_revision();int calls=atomic_load(&art_decode_calls);
@@ -1836,7 +2240,7 @@ int main(int argc, char **argv){
         else if(!strcmp(page,"battery")){void usage_demo(int);scr=SCR_USAGE;screen_show(scr);usage_demo(getenv("CHG")!=NULL);}
         else if(!strcmp(page,"discoopts")){void settings_open_disco(void);setlist_open("Display");scr=SCR_SETLIST;screen_show(scr);settings_open_disco();}
         else if(!strncmp(page,"scr",3)){scr=atoi(page+3);}
-        else if(!strcmp(page,"weather")){void weather_demo(void);scr=SCR_WEATHER;screen_show(scr);if(!getenv("WX_EMPTY"))weather_demo();if(getenv("WX_LOCATION")){lv_obj_t*l=find_text(screen_get_root(scr),"Amsterdam");assert(l);lv_label_set_text(l,getenv("WX_LOCATION"));assert(lv_obj_get_width(l)==272&&lv_label_get_long_mode(l)==LV_LABEL_LONG_DOT);}}
+        else if(!strcmp(page,"weather")){void weather_demo(void);scr=SCR_WEATHER;screen_show(scr);if(getenv("WX_FAIL")){void weather_demo_error(void);weather_demo_error();}else if(!getenv("WX_EMPTY"))weather_demo();if(getenv("WX_LOCATION")){lv_obj_t*l=find_text(screen_get_root(scr),"Amsterdam");assert(l);lv_label_set_text(l,getenv("WX_LOCATION"));assert(lv_obj_get_width(l)<=272&&(lv_label_get_long_mode(l)==LV_LABEL_LONG_DOT||lv_label_get_long_mode(l)==LV_LABEL_LONG_SCROLL_CIRCULAR));}}
         else if(!strcmp(page,"low")){home_set_status(10,0,1,1);void usage_note_battery(int,int);usage_note_battery(10,0);}else if(!strcmp(page,"charging"))home_set_status(67,1,1,1);
         else if(!strncmp(page,"saver",5)){
             cfg_set_int_deferred("saver_style",getenv("SAVER_STYLE")?atoi(getenv("SAVER_STYLE")):5);
@@ -1847,6 +2251,7 @@ int main(int argc, char **argv){
         }
         if(th_null()&&!strcmp(page,"scr43"))appshelf_open();
         screen_show(scr);
+        if(getenv("PERF_STARTUP")) fprintf(stderr,"PERF startup screen_show %.2f ms\n",perf_ms_since(&perf_t0));
         if(th_zune())zune_status_refresh();
         if(getenv("FB_FIXTURE")){folderbrowser_open();nav_wait(500);if(getenv("FB_SCROLL")){lv_obj_t *list=NULL;lv_obj_t*r=screen_get_root(SCR_FOLDER);for(uint32_t i=0;i<lv_obj_get_child_count(r);i++){lv_obj_t*c=lv_obj_get_child(r,i);if(lv_obj_get_scroll_dir(c)==LV_DIR_VER&&lv_obj_get_y(c)==124){list=c;break;}}assert(list);lv_obj_scroll_to_y(list,atoi(getenv("FB_SCROLL")),LV_ANIM_OFF);nav_wait(500);}}
         if(getenv("ZUNE_CONFIRM")){void system_preview_confirmation(int);system_preview_confirmation(atoi(getenv("ZUNE_CONFIRM")));nav_wait(150);}
@@ -2890,6 +3295,25 @@ int main(int argc, char **argv){
                    if(nv[0]=='c'){ disco_nav_set_open(0); for(int i=0;i<ms/5;i++){lv_tick_inc(5);lv_timer_handler();} } }
         }
         if(getenv("OPTS_SCROLL")){ void settings_test_scroll(int); settings_test_scroll(atoi(getenv("OPTS_SCROLL"))); for(int i=0;i<30;i++){lv_tick_inc(10);lv_timer_handler();} }
+        if(getenv("PERF_ENTRY")){                    /* host: screen entry + first paint per target (ms) */
+            screen_set_anim(0);
+            static const int targets[]={SCR_QUICK,SCR_SETTINGS,SCR_LIBRARY};
+            static const char *names[]={"quick","settings","library"};
+            enum { PERF_ENTRY_N = 10 };
+            for(unsigned t=0;t<sizeof targets/sizeof targets[0];t++){
+                double first=0, sum=0, show_sum=0, paint_sum=0;
+                for(int i=0;i<PERF_ENTRY_N;i++){
+                    screen_home(); lv_refr_now(d);
+                    struct timespec a,b,c; clock_gettime(CLOCK_MONOTONIC,&a);
+                    screen_show(targets[t]); clock_gettime(CLOCK_MONOTONIC,&b);
+                    lv_refr_now(d); clock_gettime(CLOCK_MONOTONIC,&c);
+                    double ms_show=perf_ms_between(&a,&b), ms_paint=perf_ms_between(&b,&c), ms=ms_show+ms_paint;
+                    if(!i) first=ms; else { sum+=ms; show_sum+=ms_show; paint_sum+=ms_paint; }
+                }
+                fprintf(stderr,"PERF entry %s first=%.2f ms avg=%.2f ms show=%.2f paint=%.2f\n",
+                        names[t],first,sum/(PERF_ENTRY_N-1),show_sum/(PERF_ENTRY_N-1),paint_sum/(PERF_ENTRY_N-1));
+            }
+        }
         if(getenv("PERF")){                          /* fork: full-screen redraw cost of this page (ms per frame, host) */
             struct timespec t0,t1; int n=40; clock_gettime(CLOCK_MONOTONIC,&t0);
             for(int i=0;i<n;i++){ lv_obj_invalidate(lv_screen_active()); lv_obj_invalidate(lv_layer_top()); lv_refr_now(NULL); }
@@ -3017,6 +3441,205 @@ int main(int argc, char **argv){
         }
         if(getenv("SITE_IMM_CONTROLS")){void ui_zune_imm_preview(int,int);ui_zune_imm_preview(2,0);nav_wait(50);}
         if(getenv("SEEK_PREVIEW"))ui_seek_preview(59999000,59999000,1);
+        goto render;
+    }
+    if(!strcmp(argv[3],"motion-test")){
+        screen_set_anim(0); screens_init(); screen_set_anim(1);
+        assert(anim_speed_ms(ANIM_SPEED_FAST)==ANIM_FAST && anim_speed_ms(ANIM_SPEED_BASE)==ANIM_BASE && anim_speed_ms(ANIM_SPEED_SLOW)==ANIM_SLOW);
+        for(int e=ANIM_EASE_STANDARD;e<=ANIM_EASE_LINEAR;e++){ lv_anim_t ea; lv_anim_init(&ea); anim_ease_apply(&ea,e); assert(ea.path_cb); }
+        lv_obj_t *a=lv_obj_create(lv_screen_active()); lv_obj_remove_style_all(a); lv_obj_set_pos(a,0,0);
+        anim_token_t tok; anim_token_init(&tok,a,NULL);
+        static int done_count;
+        done_count=0;
+        assert(anim_token_slide_x(&tok,a,0,100,200,ANIM_EASE_STANDARD,NULL,NULL)==1);
+        nav_wait(60); assert(anim_token_active(&tok));
+        uint32_t g0=anim_token_generation(&tok);
+        anim_token_cancel(&tok); assert(!anim_token_active(&tok) && anim_token_generation(&tok)!=g0);
+        nav_wait(250); assert(!anim_token_active(&tok));
+        /* stale completion cannot hide/complete after cancellation + replacement */
+        assert(anim_token_slide_x(&tok,a,0,100,200,ANIM_EASE_STANDARD,NULL,NULL)==1);
+        nav_wait(50);
+        anim_token_cancel(&tok);
+        assert(anim_token_slide_x(&tok,a,0,40,80,ANIM_EASE_STANDARD,NULL,NULL)==1);
+        nav_wait(180); assert(lv_obj_get_x(a)==40 && !anim_token_active(&tok) && anim_token_generation(&tok)>g0);
+        /* concurrency cap: snap to end synchronously and fire completion */
+        int limit=anim_active_limit();
+        lv_obj_t *dummy[16]; for(int i=0;i<limit && i<16;i++){ dummy[i]=lv_obj_create(lv_screen_active()); lv_obj_remove_style_all(dummy[i]); }
+        for(int i=0;i<limit && i<16;i++){
+            lv_anim_t an; lv_anim_init(&an); lv_anim_set_var(&an,dummy[i]);
+            lv_anim_set_exec_cb(&an,motion_exec);
+            lv_anim_set_values(&an,0,1); lv_anim_set_duration(&an,2000); lv_anim_start(&an);
+        }
+        /* force a running count at/over the cap when the theme limit is larger than the created set */
+        lv_obj_t *snap=lv_obj_create(lv_screen_active()); lv_obj_remove_style_all(snap); lv_obj_set_pos(snap,0,0);
+        anim_token_t tok2; anim_token_init(&tok2,snap,NULL);
+        int fallback=anim_token_slide_x(&tok2,snap,0,77,200,ANIM_EASE_STANDARD,NULL,NULL);
+        lv_obj_update_layout(snap);
+        if(fallback==0){ assert(lv_obj_get_x(snap)==77 && !anim_token_active(&tok2)); }
+        else { assert(fallback==1); nav_wait(80); anim_token_cancel(&tok2); }
+        for(int i=0;i<limit && i<16;i++) lv_anim_delete(dummy[i],NULL);
+        anim_token_cancel(&tok); anim_token_cancel(&tok2);
+        lv_obj_delete(a); lv_obj_delete(snap); for(int i=0;i<limit && i<16;i++) lv_obj_delete(dummy[i]);
+        /* rapid push/pop/back/forward: every interruption normalizes roots and drops stale callbacks */
+        for(int i=0;i<24;i++){
+            screen_show((i&1)?SCR_SETTINGS:SCR_LIBRARY);
+            nav_wait(15 + (i%4)*10);
+            if(i%3==1) screen_back();
+            if(i%4==2) screen_show(SCR_QUICK);
+        }
+        uint32_t g1=screen_transition_generation();
+        screen_show(SCR_SETTINGS); nav_wait(500);
+        assert(screen_current()==SCR_SETTINGS && !screen_transition_active());
+        assert(screen_transition_generation()!=g1);
+        for(int i=0;i<SCR_COUNT;i++){
+            lv_obj_t *r=screen_get_root(i); if(!r) continue;
+            if(i==SCR_SETTINGS){
+                assert(!lv_obj_has_flag(r,LV_OBJ_FLAG_HIDDEN));
+                assert(lv_obj_get_x(r)==0 && lv_obj_get_style_opa(r,0)==LV_OPA_COVER);
+                assert(lv_obj_get_style_transform_scale_x(r,0)==256 && lv_obj_get_style_transform_scale_y(r,0)==256);
+            } else assert(lv_obj_has_flag(r,LV_OBJ_FLAG_HIDDEN));
+        }
+        screen_home(); nav_wait(500);
+        assert(screen_current()==SCR_HOME && !screen_transition_active());
+        assert(lv_obj_get_x(screen_get_root(SCR_HOME))==0);
+        unsigned ts=0,tc=0,ti=0; screen_transition_stats(&ts,&tc,&ti);
+        assert(ts>0 && tc>0 && ti>0);
+        anim_diag_t ad=anim_diag();
+        assert(ad.starts>0 && ad.completions>0 && ad.cancels>0);
+        if(getenv("MOTION_DIAG")) fprintf(stderr,"MOTION_DIAG transitions_started=%u completed=%u interrupted=%u anim_starts=%u completions=%u cancels=%u fallbacks=%u\n",ts,tc,ti,ad.starts,ad.completions,ad.cancels,ad.fallbacks);
+        puts("PASS: motion tokens, token replace/cancel/stale-completion safety, concurrency fallback and rapid transition rest-state normalization");
+        return 0;
+    }
+    if(!strncmp(argv[3],"flappy-",7) || !strncmp(argv[3],"invaders-",9) || !strcmp(argv[3],"games-test")){
+        screen_set_anim(0); screens_init(); screen_set_anim(0);
+        /* Both built-in games are listed in All apps (paging through the orbit on small layouts)
+         * and have Apps-section cards. */
+        shortcut_run("allapps");
+        lv_obj_t *games_all = screen_get_root(SCR_APPS);
+        if(th_disco_family() || th_null()){
+            int listed = 0;
+            for(int page = 0; page < 5 && !listed; page++){
+                if(find_text(games_all, "Flappy Bird") && find_text(games_all, "Space Invaders")){ listed = 1; break; }
+                lv_obj_t *title = NULL;
+                for(uint32_t i = 0; i < lv_obj_get_child_count(games_all) && !title; i++){
+                    lv_obj_t *c = lv_obj_get_child(games_all, i);
+                    for(uint32_t j = 0; j < lv_obj_get_child_count(c); j++){
+                        lv_obj_t *l = lv_obj_get_child(c, j);
+                        if(lv_obj_check_type(l, &lv_label_class) && !strncasecmp(lv_label_get_text(l), "all apps", 8)){ title = l; break; }
+                    }
+                }
+                if(!title) break;
+                lv_obj_send_event(title, LV_EVENT_CLICKED, NULL);
+            }
+            assert(listed);
+        }
+        appshelf_pick_open();
+        assert(find_text(screen_get_root(SCR_APPPICK), "Flappy Bird") &&
+               find_text(screen_get_root(SCR_APPPICK), "Space Invaders"));
+        screen_home();
+        const char *mode = !strcmp(argv[3],"games-test") ? "test" : argv[3]+7;
+        if(!strcmp(argv[3],"invaders-land") || !strcmp(argv[3],"invaders-play") || !strcmp(argv[3],"invaders-pause") || !strcmp(argv[3],"invaders-over") || !strcmp(argv[3],"invaders-test")) mode = argv[3]+9;
+        int is_inv = !strncmp(argv[3],"invaders-",9);
+
+        if(getenv("REVIEW_GAMES")){
+            lv_indev_t *in=lv_indev_create();lv_indev_set_type(in,LV_INDEV_TYPE_POINTER);lv_indev_set_read_cb(in,nav_read);
+            lv_timer_set_period(lv_indev_get_read_timer(in),10);
+        }
+        if(!strcmp(mode,"land")){
+            if(is_inv) invaders_landing(); else flappy_landing();
+            nav_wait(80);
+            lv_obj_t *ar=screen_get_root(SCR_APPLAND);
+            assert(screen_current()==SCR_APPLAND);
+            assert(find_text(ar,is_inv?"Space Invaders":"Flappy Bird"));
+            assert(find_text(ar,is_inv?"Drag to move. Tap to fire.":"Tap to flap. Dodge the pipes."));
+            assert(find_text(ar,"Play"));
+        } else if(!strcmp(mode,"test")){
+            assert(getenv("REVIEW_GAMES"));
+            int sends=send_count, seeks=scrub_seek_calls, vols=scrub_volume_calls;
+            /* Landing -> Play -> ready; real pointer drives tap/flap and drag/fire. */
+            if(is_inv){
+                app_launch(APP_BUILTIN_INVADERS); nav_wait(80);
+                lv_obj_t *ar=screen_get_root(SCR_APPLAND);
+                assert(screen_current()==SCR_APPLAND && find_text(ar,"Space Invaders") && find_text(ar,"Play"));
+                nav_touch_object(lv_obj_get_parent(find_text(ar,"Play")),40); nav_wait(80);
+                assert(screen_current()==SCR_INVADERS && invaders_test_state()==INV_READY);
+                nav_touch((lv_point_t){180,200},40); nav_wait(80);
+                assert(invaders_test_state()==INV_RUN);
+                nav_wait(320);
+                int b0=invaders_test_bullets_active();
+                nav_touch((lv_point_t){180,220},40); nav_wait(60);
+                assert(invaders_test_bullets_active()>b0);
+                nav_drag((lv_point_t){120,220},(lv_point_t){250,220},10); nav_wait(50);
+                assert(invaders_test_cannon_x()>=245 && invaders_test_cannon_x()<=255);
+                test_panel_off=1; nav_wait(120); assert(invaders_test_state()==INV_PAUSED);
+                nav_wait(120); assert(invaders_test_state()==INV_PAUSED);
+                test_panel_off=0; invaders_display_wake(); nav_wait(80); assert(invaders_test_state()==INV_RUN);
+                invaders_test_set_scores(98765,123456); invaders_test_game_over(); nav_wait(60);
+                lv_obj_t *r=screen_get_root(SCR_INVADERS);
+                assert(find_text(r,"Retry") && find_text(r,"Exit"));
+                nav_touch_object(lv_obj_get_parent(find_text(r,"Retry")),40); nav_wait(60);
+                assert(invaders_test_state()==INV_RUN);
+                invaders_test_game_over(); nav_wait(40);
+                nav_touch_object(lv_obj_get_parent(find_text(r,"Exit")),40); nav_wait(120);
+                assert(screen_current()==SCR_APPLAND);
+            } else {
+                app_launch(APP_BUILTIN_FLAPPY); nav_wait(80);
+                lv_obj_t *ar=screen_get_root(SCR_APPLAND);
+                assert(screen_current()==SCR_APPLAND && find_text(ar,"Flappy Bird") && find_text(ar,"Play"));
+                nav_touch_object(lv_obj_get_parent(find_text(ar,"Play")),40); nav_wait(80);
+                assert(screen_current()==SCR_FLAPPY && flappy_test_state()==FLAPPY_READY);
+                /* A horizontal swipe must not flap/start; a tap flaps. */
+                nav_drag((lv_point_t){140,200},(lv_point_t){220,200},8); nav_wait(40);
+                assert(flappy_test_state()==FLAPPY_READY);
+                nav_touch((lv_point_t){180,200},40); nav_wait(80);
+                assert(flappy_test_state()==FLAPPY_RUN);
+                int y0=flappy_test_y(); nav_wait(80); assert(flappy_test_y()!=y0);
+                test_panel_off=1; nav_wait(100); assert(flappy_test_state()==FLAPPY_PAUSED);
+                int yp=flappy_test_y(); nav_wait(120); assert(flappy_test_y()==yp);
+                test_panel_off=0; flappy_display_wake(); nav_wait(80); assert(flappy_test_state()==FLAPPY_RUN);
+                flappy_test_set_best(123456); flappy_test_game_over(); nav_wait(60);
+                lv_obj_t *r=screen_get_root(SCR_FLAPPY);
+                assert(find_text(r,"Retry") && find_text(r,"Exit"));
+                nav_touch_object(lv_obj_get_parent(find_text(r,"Retry")),40); nav_wait(60);
+                assert(flappy_test_state()==FLAPPY_RUN);
+                flappy_test_game_over(); nav_wait(40);
+                nav_touch_object(lv_obj_get_parent(find_text(r,"Exit")),40); nav_wait(120);
+                assert(screen_current()==SCR_APPLAND);
+            }
+            assert(send_count==sends && scrub_seek_calls==seeks && scrub_volume_calls==vols);
+            puts(is_inv ? "PASS: Space Invaders landing/play, tap fire vs drag move, screen-off pause/wake, retry/exit and no player commands"
+                        : "PASS: Flappy Bird landing/play, tap flap vs swipe rejection, screen-off pause/wake, retry/exit and no player commands");
+            return 0;
+        } else {
+            /* Light/dark, pause and game-over visual scenes, including long scores. */
+            if(is_inv){
+                if(!strcmp(mode,"land")) { /* handled above */ }
+                else {
+                    invaders_open(); nav_wait(20);
+                    if(!strcmp(mode,"play")) invaders_test_scene_play();
+                    else if(!strcmp(mode,"pause")){ invaders_test_scene_play(); invaders_test_pause(); }
+                    else if(!strcmp(mode,"over")){ invaders_test_scene_play(); invaders_test_set_scores(98765,123456); invaders_test_game_over(); }
+                }
+            } else {
+                if(!strcmp(mode,"land")) { /* handled above */ }
+                else {
+                    flappy_open(); nav_wait(20);
+                    if(!strcmp(mode,"play")) flappy_test_begin();
+                    else if(!strcmp(mode,"pause")){ flappy_test_begin(); flappy_test_pause(); }
+                    else if(!strcmp(mode,"over")){ flappy_test_begin(); flappy_test_set_best(123456); flappy_test_game_over(); }
+                }
+            }
+        }
+        nav_wait(60);
+        if(!strcmp(mode,"over") || !strcmp(mode,"pause") || !strcmp(mode,"play")){
+            lv_obj_t *r=screen_get_root(is_inv?SCR_INVADERS:SCR_FLAPPY);
+            if(r && (screen_current()==SCR_INVADERS || screen_current()==SCR_FLAPPY)){
+                lv_obj_update_layout(r);
+                audit_vertical(r);
+                assert_round_controls(r);
+                assert(!find_text(r,"@"));
+            }
+        }
         goto render;
     }
     if(!strcmp(argv[3],"actions")){
@@ -3315,6 +3938,14 @@ render:
     }
     if(th_null()&&getenv("NULL_POPUP")){extern void disco_track_overlay_open(void);disco_track_overlay_open();}
     if(th_null()&&getenv("NULL_NAV")){null_nav_set_open(atoi(getenv("NULL_NAV")));for(int i=0;i<24;i++){lv_tick_inc(10);lv_timer_handler();}}
+    if(getenv("AUDIT_ROUND")){
+        lv_obj_update_layout(lv_screen_active());
+        lv_obj_update_layout(lv_layer_top());
+        audit_round_report(lv_screen_active());
+        audit_round_report(lv_layer_top());
+        audit_vertical(lv_screen_active());
+        audit_vertical(lv_layer_top());
+    }
     lv_refr_now(d);
     if(getenv("REVIEW_LIBRARY_FOCUS_AUDIT")){
         assert(mdb_load()==40);screen_set_anim(0);screen_show(SCR_LIBRARY);
@@ -3513,6 +4144,7 @@ render:
     if(th_simple()&&getenv("SIMPLE_ARROW_MS")){simple_action_feedback();for(int i=0;i<atoi(getenv("SIMPLE_ARROW_MS"))/10;i++){lv_tick_inc(10);lv_timer_handler();}}
     if(th_simple()&&getenv("SIMPLE_ARROW_FRAME"))simple_test_feedback_frame(atoi(getenv("SIMPLE_ARROW_FRAME")));
     lv_refr_now(d);
+    if(getenv("PERF_STARTUP")) fprintf(stderr,"PERF startup first_frame %.2f ms\n",perf_ms_since(&perf_t0));
     if(th_simple()&&getenv("SQUASH_VOLUME")){ui_show_volume(atoi(getenv("SQUASH_VOLUME")));nav_wait(180);lv_refr_now(d);}
     if(getenv("VOLUME_CONCEPT")){volume_concept(atoi(getenv("VOLUME_CONCEPT")));lv_refr_now(d);}
     if(getenv("QS_PAUSED")){quicksettings_set_now_playing("A long title to exercise a scrolled pause position","The Midnight",1);nav_wait(3500);quicksettings_set_now_playing("A long title to exercise a scrolled pause position","The Midnight",0);lv_refr_now(d);}

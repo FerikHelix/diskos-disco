@@ -173,7 +173,7 @@ static void braun_faders_create(lv_obj_t *root){
     lv_obj_set_style_bg_color(zero, TC(EQ_ZERO), 0); lv_obj_set_style_bg_opa(zero, LV_OPA_COVER, 0);
     static const char *const SC[3] = { "+6", "0", "\xE2\x88\x92" "6" };
     for(int k = 0; k < 3; k++){ lv_obj_t *l = br_label(root, SC[k], br_font(12, 0), BR_TXT3);
-        lv_obj_align(l, LV_ALIGN_TOP_LEFT, 38, (k == 0 ? FTOP : k == 1 ? FMID : FBOT) - 8); }
+        lv_obj_align(l, LV_ALIGN_TOP_LEFT, 48, (k == 0 ? FTOP : k == 1 ? FMID : FBOT) - 8); }
     for(int i = 0; i < NB; i++){
         g_fslot[i] = lv_obj_create(root); lv_obj_remove_style_all(g_fslot[i]);
         lv_obj_set_size(g_fslot[i], 6, FBOT - FTOP); lv_obj_set_pos(g_fslot[i], fx(i) - 3, FTOP);
@@ -732,7 +732,7 @@ void eqcustom_create(lv_obj_t *root){
         g_rim[i] = lv_label_create(root);
         lv_obj_set_style_text_font(g_rim[i], TH_F_CAPTION, 0);
         float a = (-90.0f + i * 36.0f) * 0.017453f;
-        lv_obj_align(g_rim[i], LV_ALIGN_CENTER, (int32_t)lroundf(171 * cosf(a)), (int32_t)lroundf(171 * sinf(a)));
+        lv_obj_align(g_rim[i], LV_ALIGN_CENTER, (int32_t)lroundf(150 * cosf(a)), (int32_t)lroundf(150 * sinf(a)));
     }
     lv_obj_t *pill = lv_button_create(root);
     lv_obj_remove_style_all(pill);
@@ -781,7 +781,7 @@ void eqcustom_create(lv_obj_t *root){
         lv_obj_set_style_bg_color(pill, TC(SURFACE), 0); lv_obj_set_style_text_color(g_pill_lbl, TC(TEXT_PRIMARY), 0);
         lv_obj_set_style_text_font(g_pill_lbl, br_font(12, 0), 0); lv_obj_set_style_text_color(chev, TC(TEXT_SECONDARY), 0);
         if(th_braun2()){                                            /* a readable preset pill that fits its name */
-            lv_obj_set_size(pill, 176, 32); lv_obj_set_style_radius(pill, 16, 0); lv_obj_align(pill, LV_ALIGN_TOP_MID, 0, 22);
+            lv_obj_set_size(pill, 176, 32); lv_obj_set_style_radius(pill, 16, 0); lv_obj_align(pill, LV_ALIGN_TOP_MID, 0, 30);
             lv_obj_set_style_bg_color(pill, TC(SURFACE_STRONG), 0);
             lv_obj_set_style_text_font(g_pill_lbl, br_font(14, 1), 0); lv_obj_set_width(g_pill_lbl, 136);
             lv_label_set_long_mode(g_pill_lbl, LV_LABEL_LONG_DOT); lv_obj_set_style_text_align(g_pill_lbl, LV_TEXT_ALIGN_CENTER, 0);
@@ -801,17 +801,17 @@ void eqcustom_create(lv_obj_t *root){
     }
     if((th_disco_family() || th_null() || th_zune())){                                    /* Disco: the faders; preset on top, the band's value and - / + below */
         disco_faders_create(root);
-        lv_obj_align(pill, LV_ALIGN_TOP_MID, 22, 30); lv_obj_set_size(pill, 184, 44);
+        lv_obj_align(pill, LV_ALIGN_TOP_MID, 14, 42); lv_obj_set_size(pill, 168, 44);
         lv_obj_set_style_radius(pill, LV_RADIUS_CIRCLE, 0); lv_obj_set_style_bg_color(pill, TC(SURFACE), 0); lv_obj_set_style_bg_opa(pill, 170, 0);
         lv_obj_set_style_border_width(pill, 1, 0); lv_obj_set_style_border_color(pill, TC(TEXT_PRIMARY), 0); lv_obj_set_style_border_opa(pill, 60, 0);
         lv_obj_set_style_text_font(g_pill_lbl, TF(UI_18), 0);
-        lv_obj_set_width(g_pill_lbl, 148); lv_label_set_long_mode(g_pill_lbl, LV_LABEL_LONG_SCROLL_CIRCULAR);
+        lv_obj_set_width(g_pill_lbl, 132); lv_label_set_long_mode(g_pill_lbl, LV_LABEL_LONG_SCROLL_CIRCULAR);
         lv_obj_set_style_text_align(g_pill_lbl, LV_TEXT_ALIGN_CENTER, 0);
         lv_obj_align(g_pill_lbl, LV_ALIGN_CENTER, -10, 0);
         lv_obj_set_style_text_font(chev, TF(UI_18), 0);
         lv_obj_align(chev, LV_ALIGN_RIGHT_MID, -10, 0);
         lv_obj_t *back = lv_button_create(root); lv_obj_remove_style_all(back);
-        lv_obj_set_size(back, 44, 44); lv_obj_set_pos(back, 58, 30);
+        lv_obj_set_size(back, 44, 44); lv_obj_set_pos(back, 74, 40);
         lv_obj_set_style_radius(back, LV_RADIUS_CIRCLE, 0);
         lv_obj_set_style_bg_color(back, TC(SURFACE), 0); lv_obj_set_style_bg_opa(back, 170, 0);
         lv_obj_set_style_bg_color(back, TC(SURFACE_RAISED), LV_STATE_PRESSED);

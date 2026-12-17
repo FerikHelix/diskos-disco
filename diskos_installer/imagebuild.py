@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 diskOS contributors
 """Build a flashable diskOS image from the user's OWN stock firmware.
 
 Faithful Python port of the proven mkdiskos.sh / extract_stock_rootfs.sh logic:
@@ -16,7 +18,7 @@ import subprocess
 import sys
 import zipfile
 
-from . import bundle
+from . import bundle, platform_probe
 from .reporter import CLIReporter
 
 IMG_SIZE = 100663296         # diskOS image size: 768 NAND blocks (~96 MiB) - fits v2.40's 88 MB rootfs and covers v2.09/v2.28. The NAND writer (my_write6) MUST be built for this many blocks (NLOGBLOCKS=768); the flasher checks the pinned writer's descriptor and dbg[6] so a mismatched writer can't silently truncate. Written to the start of the mtd2 rootfs partition (128 MB); the RO squashfs need not fill it.
@@ -71,7 +73,7 @@ def validate_stock_rootfs(stock_squashfs, rep=None, allow_override=True):
     tmp = tempfile.mkdtemp(prefix="diskos-vchk-")
     try:
         r = _run([unsq, "-d", os.path.join(tmp, "x"), "-f", stock_squashfs,
-                  "etc/product_version/version.in"], capture_output=True, text=True)
+                  "etc/product_version/version.in"], capture_output=True, text=True, msys_paths=(2, 4))
         ver_in = os.path.join(tmp, "x", "etc/product_version/version.in")
         if not os.path.exists(ver_in):
             # The file we need was NOT extracted (e.g. unsquashfs without LZO, or not a readable
@@ -771,9 +773,13 @@ def _validate_ui_elf(ui_path):
         raise BuildError(f"'{ui_path}' e_machine is not MIPS-LE", code="E222")
 
 
-def _run(cmd, **kw):
+def _run(cmd, msys_paths=(), **kw):
     # cmd[0] is the resolved tool path; native_env tailors the loader path to whether
     # that tool is bundled (gets vendor/lib) or a system copy (clean env).
+    if platform_probe.host()[0] == "windows" and msys_paths:
+        cmd = list(cmd)
+        for index in msys_paths:
+            cmd[index] = bundle.msys_path(cmd[index])
     return subprocess.run(cmd, env=bundle.native_env(cmd[0]), **kw)
 
 
@@ -811,14 +817,14 @@ def check_squashfs_tools(mksq, unsq, rep=None):
             try:
                 pack = _run([mksq, src, sqfs, "-comp", "lzo", "-b", "131072", "-no-xattrs",
                              "-all-root", "-noappend", "-processors", "1"],
-                            capture_output=True, text=True, timeout=120)
+                            capture_output=True, text=True, timeout=120, msys_paths=(1, 2))
             except (OSError, subprocess.TimeoutExpired) as e:
                 _fail("pack", mksq, str(e))
             if pack.returncode != 0 or not os.path.exists(sqfs):
                 _fail("pack", mksq, (pack.stderr or "") + (pack.stdout or ""))
             try:
                 unp = _run([unsq, "-processors", "1", "-d", ext, sqfs],
-                           capture_output=True, text=True, timeout=120)
+                           capture_output=True, text=True, timeout=120, msys_paths=(4, 5))
             except (OSError, subprocess.TimeoutExpired) as e:
                 _fail("extract", unsq, str(e))
             if unp.returncode != 0:
@@ -1003,7 +1009,7 @@ def _validate_squashfs_output(sq_path, unsq, expect_ui_sha, expect_ui_sz, extrac
         dst = os.path.join(tmp, "x")
         # FULL extraction (no file subset): a corrupt inode / metadata block / file anywhere in the
         # bootable filesystem makes this fail, which two-file extraction would miss.
-        r = _run([unsq, "-d", dst, "-f", sq_path], capture_output=True, text=True)
+        r = _run([unsq, "-d", dst, "-f", sq_path], capture_output=True, text=True, msys_paths=(2, 4))
         if r.returncode != 0:
             raise BuildError(f"repacked image failed full extraction (unsquashfs rc={r.returncode}) - "
                              f"corrupt/truncated repack: {r.stderr.strip()[:200]}", code="E232")
@@ -1085,7 +1091,7 @@ def build_image(stock_squashfs, ui_binary, variant, out_bin, workdir, rep=None, 
             shutil.rmtree(rf)
 
         rep.status("[1/6] unpacking stock rootfs")
-        r = _run([unsq, "-d", rf, stock_squashfs], capture_output=True, text=True)
+        r = _run([unsq, "-d", rf, stock_squashfs], capture_output=True, text=True, msys_paths=(2, 3))
         if r.returncode != 0:
             raise BuildError(f"unsquashfs failed: {r.stderr.strip()[:400]}", code="E230")
 
@@ -1152,7 +1158,7 @@ def build_image(stock_squashfs, ui_binary, variant, out_bin, workdir, rep=None, 
         if os.path.exists(out_sq):
             os.remove(out_sq)
         r = _run([mksq, rf, out_sq, "-comp", "lzo", "-b", "131072",
-                  "-no-xattrs", "-all-root", "-noappend"], capture_output=True, text=True)
+                  "-no-xattrs", "-all-root", "-noappend"], capture_output=True, text=True, msys_paths=(1, 2))
         if r.returncode != 0:
             raise BuildError(f"mksquashfs failed: {r.stderr.strip()[:400]}", code="E230")
         sqsz = os.path.getsize(out_sq)

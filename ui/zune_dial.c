@@ -263,20 +263,21 @@ lv_obj_t *zune_rim(lv_obj_t *parent, int scr, int knob){
 }
 
 #define ZP_X 100   /* the pivot title's left edge: its back ring (x 52..88) then sits inside the round glass at that height */
+#define ZP_W 184   /* widest title box that stays inside the circle at its top line y=40 */
 static void pivot_back_cb(lv_event_t *e){ (void)e; screen_back(); }
 lv_obj_t *zune_pivot(lv_obj_t *root, const char *title, lv_event_cb_t back_cb){
     /* Secondary headings stay inside the glass; library pivots set their own face. */
     LV_FONT_DECLARE(font_zune_light_40) LV_FONT_DECLARE(font_zune_light_32) LV_FONT_DECLARE(font_zune_light_28) LV_FONT_DECLARE(font_zune_light_24)
     const lv_font_t *faces[]={&font_zune_light_40,&font_zune_light_32,&font_zune_light_28,&font_zune_light_24};
     const lv_font_t *f=zune_font(faces[3]);
-    for(int i=0;i<4;i++){lv_point_t sz;lv_text_get_size(&sz,title,zune_font(faces[i]),-1,0,LV_COORD_MAX,LV_TEXT_FLAG_NONE);if(sz.x<=224){f=zune_font(faces[i]);break;}}
+    for(int i=0;i<4;i++){lv_point_t sz;lv_text_get_size(&sz,title,zune_font(faces[i]),-1,0,LV_COORD_MAX,LV_TEXT_FLAG_NONE);if(sz.x<=ZP_W){f=zune_font(faces[i]);break;}}
     lv_obj_t *t = lv_label_create(root); kit_keep(t);
     lv_label_set_text(t, title);
     lv_label_set_long_mode(t, LV_LABEL_LONG_CLIP);
     lv_obj_set_style_text_font(t, f, 0);
     lv_obj_set_style_text_color(t, TC(TEXT_PRIMARY), 0);
     lv_obj_set_style_text_letter_space(t, -1, 0);                  /* -3% tracking at 50 px */
-    lv_obj_set_width(t,224);lv_obj_set_pos(t, ZP_X, 40);                                       /* glyph box: the cap line lands at y ~40 */
+    lv_obj_set_width(t,ZP_W);lv_obj_set_pos(t, ZP_X, 40);                                       /* glyph box: the cap line lands at y ~40 */
     lv_obj_remove_flag(t, LV_OBJ_FLAG_CLICKABLE);
     /* the ring is drawn by a plain, non-clickable object; the tap lands on a small invisible target with a wide hit
      * area (the theme's styling pass would restyle a clickable 36 px circle as one of its own buttons) */
@@ -333,7 +334,6 @@ void zune_status_refresh(void){ for(int k = 0; k < ZSTAT_MAX; k++) if(g_zst[k].r
 void zune_ui_tick(void){
  static uint32_t at;if(ui_display_is_off() || !th_zune() || lv_tick_elaps(at)<1000)return;at=lv_tick_get();
  zune_status_refresh();for(zrim_t *r=z_rims;r;r=r->next)rim_tick(r);
- if(screen_current()==SCR_SAVER){void zsaver_progress_tick(void);zsaver_progress_tick();}
 }
 static void zst_del(lv_event_t *e){ lv_obj_t *o = lv_event_get_target(e); for(int k = 0; k < ZSTAT_MAX; k++) if(g_zst[k].row == o) g_zst[k].row = NULL; }
 static lv_obj_t *zplain(lv_obj_t *p, int w, int h){

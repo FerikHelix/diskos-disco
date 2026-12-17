@@ -1,6 +1,6 @@
 #!/bin/sh
-# SPDX-License-Identifier: MIT
-# Copyright (c) 2026 diskOS contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 diskOS contributors
 # diskOS update verifier - the security-critical core (POSIX sh, portable to the device's
 # busybox+openssl 1.1.1). This is the reference logic that ports into S97 and the RO fexecve
 # launcher. Hardening rules (per the 2026-08-31 red-team, UPDATE_DELIVERY_DESIGN.md section 9):

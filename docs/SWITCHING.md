@@ -69,7 +69,7 @@ The installer saves the Disc's original system on the computer you installed fro
 
 - Linux: `~/.local/share/diskos-installer`
 - macOS: `~/Library/Application Support/diskos-installer`
-- Windows app: `%LOCALAPPDATA%\diskOS-Disco\backup`
+- Windows app: `%LOCALAPPDATA%\diskos-installer\stock`
 
 Keep a second copy somewhere else. The installer's `remove` command deletes these files, so restore stock or copy
 the backup first.

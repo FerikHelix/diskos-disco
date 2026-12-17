@@ -1,4 +1,5 @@
 #include "null_theme.h"
+#include "power_sched.h"
 #include "battery.h"
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright (C) 2026 diskOS contributors */
@@ -325,9 +326,11 @@ __attribute__((unused)) static void np_outline_cb(lv_event_t *e){
 static void disc_place(int frac);
 static lv_obj_t *g_ring;
 static lv_timer_t *g_settle;
+static int home_want(void *ctx){(void)ctx;return screen_current()==SCR_HOME;}
+static lv_timer_t *g_home_prog;
 static void np_progress_tick(lv_timer_t *t){
     (void)t;
-    if(!g_np_capsule) return;
+    if(!g_np_capsule || ui_display_is_off()) return;
     track_state_t st; ipc_get_state(&st);
     int f = (st.have_track && st.duration_ms > 0) ? (int)((long long)st.position_ms * 1000 / st.duration_ms) : -1;
     if(f > 1000) f = 1000;
@@ -456,7 +459,7 @@ static void disc_place(int frac){                           /* put the cover on 
 static void settle_cb(lv_timer_t *t){ (void)t; if(g_np_title) lv_label_set_long_mode(g_np_title, LV_LABEL_LONG_CLIP); lv_timer_pause(g_settle); }
 /* Home's bottom row: Library and Search are 56 px circles, play/pause a 68 px box; all three share ONE top
  * edge (HB_TOP), so the smaller buttons hang from the play button's top, not from its middle. */
-#define HB_TOP  276
+#define HB_TOP  270
 #define HB_SIDE 56
 #define HB_PLAY 68
 
@@ -625,7 +628,7 @@ void home_create(lv_obj_t *root)
 
     home_shortcuts_create(root);
     g_np_capsule = g_ring;                                   /* the progress tick below keys off this */
-    lv_timer_create(np_progress_tick, 1000, NULL);
+    if(!g_home_prog){g_home_prog=lv_timer_create(np_progress_tick, 1000, NULL);ui_power_watch(g_home_prog, home_want, NULL);}
     if(!g_settle) g_settle = lv_timer_create(settle_cb, 15000, NULL);
     lv_timer_pause(g_settle);
 }

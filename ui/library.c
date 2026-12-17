@@ -56,7 +56,7 @@ static int lib_grow(void){ return library_lift() ? LIB_GROW : 0; }
 /* The raised header line (Disco, Squash, Null): the title centred on the screen, the back arrow on the same line,
  * as far out as the round edge allows with HDR_PAD px to spare, so it is always whole and in view. Squash draws its
  * back arrow without the ring up here - the ring cannot fit beside a centred title this close to the top. */
-#define HDR_PAD 8
+#define HDR_PAD 12
 #define HDR_GAP 8
 static int g_arrow_edge = -1;   /* Library header: the arrow's inner edge (x), for the category headers; -1 = unset */
 static int hdr_half(int y1, int y2){   /* half the screen's width across rows y1..y2, at the row nearest the rim */
@@ -75,9 +75,13 @@ static void title_fit(lv_obj_t *title, const char *text, const lv_font_t *f0, in
         if(ts.x <= w - 6){ f = steps[k]; best = NULL; break; }
         if(ts.x < best_w){ best_w = ts.x; best = steps[k]; }
     }
-    if(best){   /* too long even small: give it the whole line right of the arrow (left-aligned), then fit again */
+    if(best){   /* too long even small: use the free line beside the arrow, bounded by the round bezel */
         int x = lv_obj_get_x(title), wide = 272 - x;
-        if(wide > w + 8){
+        int y1 = lv_obj_get_y(title) + lv_obj_get_style_translate_y(title, 0);
+        int y2 = y1 + lv_font_get_line_height(f0);
+        int right = 180 + hdr_half(y1, y2) - HDR_PAD;
+        if(right - x < wide) wide = right - x;
+        if(wide > w + 8 && wide > 20){
             lv_obj_set_width(title, wide); lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_LEFT, 0);
             title_fit(title, text, f0, wide); return;
         }

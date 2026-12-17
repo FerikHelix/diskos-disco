@@ -16,6 +16,7 @@
 #include "folderbrowser.h"
 #include "books.h"
 #include "anim.h"
+#include "power_sched.h"
 #include "config.h"
 #include <unistd.h>
 
@@ -31,6 +32,10 @@ static int s_sp = 0;
 #define POP_MS (th_simple()?140:th_null()?180:th_zune()?190:240) //   /* exit faster than entrance - a premium-motion reflex */
 static int s_anim = 1;   /* slide transitions; disabled by /usr/data/anim_off */
 static int s_skip;       /* the next change shows at once: the caller animates it itself (Disco immersive) */
+static anim_token_t s_tok_slide, s_tok_scrim;
+static uint32_t s_gen;
+static int s_hide_pending = -1;
+static unsigned s_trans_started, s_trans_completed, s_trans_interrupted;
 
 static lv_obj_t *screen_make_root(lv_obj_t *parent)
 {
@@ -60,17 +65,39 @@ static void root_rest(lv_obj_t *o)
 }
 
 
+/* Refresh scroll-label long modes in a root subtree after its visibility changes.
+ * LVGL labels only start offset animations when visible; re-applying the scroll mode
+ * stops them on hide and restarts them when the screen is shown again. */
+static void root_refresh_scroll_labels(lv_obj_t *o)
+{
+    if (!o) return;
+    if (lv_obj_check_type(o, &lv_label_class)) {
+        lv_label_long_mode_t m = lv_label_get_long_mode(o);
+        if (m == LV_LABEL_LONG_SCROLL || m == LV_LABEL_LONG_SCROLL_CIRCULAR)
+            lv_label_set_long_mode(o, m);
+    }
+    uint32_t n = lv_obj_get_child_count(o);
+    for (uint32_t i = 0; i < n; i++)
+        root_refresh_scroll_labels(lv_obj_get_child(o, (int32_t)i));
+}
+
 static void show_raw(int which)
 {
     if (which < 0 || which >= SCR_COUNT) return;
 
     for (int i = 0; i < SCR_COUNT; i++) {
-        if (s_roots[i]) lv_obj_add_flag(s_roots[i], LV_OBJ_FLAG_HIDDEN);
+        if (i == which || !s_roots[i]) continue;
+        if (!lv_obj_has_flag(s_roots[i], LV_OBJ_FLAG_HIDDEN)) {
+            lv_obj_add_flag(s_roots[i], LV_OBJ_FLAG_HIDDEN);
+            root_refresh_scroll_labels(s_roots[i]);
+        }
     }
 
     if (s_roots[which]) {
+        int was_hidden = lv_obj_has_flag(s_roots[which], LV_OBJ_FLAG_HIDDEN);
         lv_obj_clear_flag(s_roots[which], LV_OBJ_FLAG_HIDDEN);
         lv_obj_move_foreground(s_roots[which]);
+        if (was_hidden) root_refresh_scroll_labels(s_roots[which]);
     }
 }
 
@@ -79,35 +106,49 @@ static void show_raw(int which)
  * rewrite the opacity back to 36 after this reset, breaking the hidden-rest invariant. */
 static void scrim_off(void)
 {
+    anim_token_cancel(&s_tok_scrim);
     if (s_scrim) {
-        lv_anim_delete(s_scrim, NULL);
         lv_obj_add_flag(s_scrim, LV_OBJ_FLAG_HIDDEN);
         lv_obj_set_style_opa(s_scrim, LV_OPA_TRANSP, 0);
     }
 }
 
-static void anim_done_hide(lv_anim_t *a)
+/* Completion callbacks carry the transition generation. A new navigation
+ * cancels both tokens and bumps the generation, so an interrupted slide can
+ * never hide the newly active root or reset the shared scrim. */
+static void anim_done_hide(void *ctx)
 {
-    lv_obj_t *o = (lv_obj_t *)a->var;
-    lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
-    root_rest(o);        /* it faded/scaled out - restore rest state for next time it's shown */
+    if ((uint32_t)(uintptr_t)ctx != s_gen) return;
+    s_trans_completed++;
+    int idx = s_hide_pending; s_hide_pending = -1;
+    if (idx >= 0 && idx < SCR_COUNT && s_roots[idx]) {
+        lv_obj_t *o = s_roots[idx];
+        lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+        root_refresh_scroll_labels(o);
+        root_rest(o);
+    }
     scrim_off();
 }
 
-/* Forward-push completion: the incoming screen finished sliding in on top, so hide the screen it
- * now fully covers (tracked in s_push_hide). lv_anim_delete never fires a completed-cb, so an
- * interrupted push leaves the stale index unused until the next push overwrites it - and the
- * up-front straggler cleanup hides any covered root in that case. */
-static int s_push_hide = -1;
-static void anim_done_push(lv_anim_t *a)
+static void anim_done_push(void *ctx)
 {
-    (void)a;
-    int h = s_push_hide; s_push_hide = -1;
+    if ((uint32_t)(uintptr_t)ctx != s_gen) return;
+    s_trans_completed++;
+    int h = s_hide_pending; s_hide_pending = -1;
     if (h >= 0 && h < SCR_COUNT && s_roots[h]) {
         lv_obj_add_flag(s_roots[h], LV_OBJ_FLAG_HIDDEN);
+        root_refresh_scroll_labels(s_roots[h]);
         root_rest(s_roots[h]);
     }
     scrim_off();
+}
+
+int screen_transition_active(void){ return anim_token_active(&s_tok_slide); }
+uint32_t screen_transition_generation(void){ return s_gen; }
+void screen_transition_stats(unsigned *started, unsigned *completed, unsigned *interrupted){
+    if(started) *started = s_trans_started;
+    if(completed) *completed = s_trans_completed;
+    if(interrupted) *interrupted = s_trans_interrupted;
 }
 
 /* Slide between screens. dir = +1 push (new from right), -1 pop (new from left). */
@@ -130,7 +171,7 @@ static void transition(int from, int to, int dir)
     if(th_null())null_screen_leaving();
     if(th_null() && to==SCR_QUICK){
       npmenu_close_transients();songmenu_close();fileops_close();ui_np_close_overlays();
-      quicksettings_build();lv_obj_remove_flag(s_roots[to],LV_OBJ_FLAG_HIDDEN);lv_obj_move_foreground(s_roots[to]);
+      {int was_hidden=lv_obj_has_flag(s_roots[to],LV_OBJ_FLAG_HIDDEN);quicksettings_build();lv_obj_remove_flag(s_roots[to],LV_OBJ_FLAG_HIDDEN);lv_obj_move_foreground(s_roots[to]);if(was_hidden)root_refresh_scroll_labels(s_roots[to]);}
       null_qs_slide(1);null_screen_entered(to);return;
     }
     if(th_null() && from==SCR_QUICK){
@@ -189,9 +230,12 @@ static void transition_core(int from, int to, int dir)
         void zune_retype(lv_obj_t *root); zune_retype(nw);          /* stock screens without a Zune layout: at least the Zune type */
     }
 
-    /* Cancel any in-flight animation on BOTH screens + reset their offset up front, so a
-     * stale anim_done_hide from a prior fast transition can't fire later and hide the new
-     * current screen. Covers every path below incl. show_raw and the NP/hub special case. */
+    /* Cancel any in-flight transition first and bump the generation, so a stale
+     * completion callback cannot hide the new screen or reset a newer scrim. */
+    if (anim_token_active(&s_tok_slide)) s_trans_interrupted++;
+    s_gen++;
+    anim_token_cancel(&s_tok_slide);
+    s_hide_pending = -1;
     if (nw) { lv_anim_delete(nw, NULL); root_rest(nw); }
     if (od) { lv_anim_delete(od, NULL); root_rest(od); }
 
@@ -201,11 +245,13 @@ static void transition_core(int from, int to, int dir)
     for (int i = 0; i < SCR_COUNT; i++) {
         if (i == to || i == from || !s_roots[i]) continue;
         lv_anim_delete(s_roots[i], NULL);
+        int was_visible = !lv_obj_has_flag(s_roots[i], LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(s_roots[i], LV_OBJ_FLAG_HIDDEN);
+        if (was_visible) root_refresh_scroll_labels(s_roots[i]);
         root_rest(s_roots[i]);
         if (i == SCR_PLVIEW) plview_release();       /* fully hidden now: drop its song details (rebuilt on entry) */
     }
-    if (s_scrim) { lv_anim_delete(s_scrim, NULL); scrim_off(); }   /* scrim unused by zoom; keep clear */
+    if (s_scrim) scrim_off();   /* cancel fade + hide; keep clear */
 
     if (s_skip) { s_skip = 0; show_raw(to); return; }
     if (!nw || to == from || !s_anim) { show_raw(to); return; }
@@ -228,27 +274,36 @@ static void transition_core(int from, int to, int dir)
             lv_obj_set_style_opa(s_scrim, LV_OPA_TRANSP, 0);
             lv_obj_clear_flag(s_scrim, LV_OBJ_FLAG_HIDDEN);
             lv_obj_move_foreground(s_scrim);        /* scrim above od, below nw */
-            anim_scrim_fade(s_scrim, 1, PUSH_MS);
+            anim_token_fade(&s_tok_scrim, s_scrim, 0, 36, PUSH_MS, ANIM_EASE_STANDARD, NULL, NULL);
         }
+        int nw_hidden = lv_obj_has_flag(nw, LV_OBJ_FLAG_HIDDEN);
         lv_obj_set_x(nw, SCR_W);
         lv_obj_clear_flag(nw, LV_OBJ_FLAG_HIDDEN);
         lv_obj_move_foreground(nw);                 /* incoming on top: gets input */
-        s_push_hide = (od && from != to) ? from : -1;   /* hide the covered screen when the slide ends */
-        anim_page_slide(nw, SCR_W, 0, PUSH_MS, anim_done_push);
+        if (nw_hidden) root_refresh_scroll_labels(nw);
+        s_hide_pending = (od && from != to) ? from : -1;   /* hide the covered screen when the slide ends */
+        s_trans_started++;
+        anim_token_slide_x(&s_tok_slide, nw, SCR_W, 0, PUSH_MS, ANIM_EASE_STANDARD,
+                           anim_done_push, (void *)(uintptr_t)s_gen);
     } else {                                        /* BACK: `od` slides out, revealing static `nw` */
+        int nw_hidden = lv_obj_has_flag(nw, LV_OBJ_FLAG_HIDDEN);
         lv_obj_set_x(nw, 0);
         lv_obj_clear_flag(nw, LV_OBJ_FLAG_HIDDEN);
+        if (nw_hidden) root_refresh_scroll_labels(nw);
         if (s_scrim && !th_zune()) {                /* revealed screen lifts out of depth */
             lv_obj_set_style_opa(s_scrim, 36, 0);
             lv_obj_clear_flag(s_scrim, LV_OBJ_FLAG_HIDDEN);
             lv_obj_move_foreground(s_scrim);        /* scrim above nw, below od */
-            anim_scrim_fade(s_scrim, 0, POP_MS);
+            anim_token_fade(&s_tok_scrim, s_scrim, 36, 0, POP_MS, ANIM_EASE_STANDARD, NULL, NULL);
         }
         if (od) {
             lv_obj_set_x(od, 0);
             lv_obj_clear_flag(od, LV_OBJ_FLAG_HIDDEN);
             lv_obj_move_foreground(od);             /* outgoing on top slides away to the right */
-            anim_page_slide(od, 0, SCR_W, POP_MS, anim_done_hide);
+            s_hide_pending = from;
+            s_trans_started++;
+            anim_token_slide_x(&s_tok_slide, od, 0, SCR_W, POP_MS, ANIM_EASE_EXIT,
+                               anim_done_hide, (void *)(uintptr_t)s_gen);
         } else {
             lv_obj_move_foreground(nw);
         }
@@ -275,6 +330,7 @@ void screen_show(int which)
     }
     s_current = which;
     transition(from, which, +1);
+    ui_power_sync();
 }
 
 /* 1 while handling a click whose press was held past the long-press time (LVGL still sends CLICKED on release). */
@@ -294,6 +350,7 @@ void screen_home(void)
     s_sp = 0;
     s_current = SCR_HOME;
     transition(from, SCR_HOME, -1);
+    ui_power_sync();
 }
 
 /* Pop the nav stack (swipe / back gesture). Home is the root: no-op.
@@ -321,6 +378,7 @@ void screen_back(void)
     if(prev == SCR_ROULETTE_SPIN && s_sp > 0) prev = s_stack[--s_sp];   /* a finished spin: back to its landing page */
     s_current = prev;
     s_popping = 1; transition(from, prev, -1); s_popping = 0;
+    ui_power_sync();
 }
 /* A back swipe here would do nothing: Home at the bottom of the history with nothing open on top of it (the Squash
  * launcher and Disco's track overlay close on Back). The back-swipe arrow stays hidden then, in every theme. */
@@ -350,6 +408,7 @@ void screen_section(int which, int dir)
     s_sp = 0; s_stack[s_sp++] = SCR_HOME;
     s_current = which;
     transition(from, which, dir < 0 ? -1 : +1);
+    ui_power_sync();
 }
 
 void screens_init(void)
@@ -419,6 +478,8 @@ void screens_init(void)
     s_roots[SCR_SPHERE]    = screen_make_root(parent);
     s_roots[SCR_SHELF] = screen_make_root(parent);
     s_roots[SCR_RUNNER] = screen_make_root(parent);
+    s_roots[SCR_FLAPPY] = screen_make_root(parent);
+    s_roots[SCR_INVADERS] = screen_make_root(parent);
     s_roots[SCR_UPNEXT] = screen_make_root(parent);
     s_roots[SCR_DATETIME] = screen_make_root(parent);
 
@@ -459,6 +520,8 @@ void screens_init(void)
     sphere_ui_create(s_roots[SCR_SPHERE]);
     discshelf_create(s_roots[SCR_SHELF]);
     runner_create(s_roots[SCR_RUNNER]);
+    flappy_create(s_roots[SCR_FLAPPY]);
+    invaders_create(s_roots[SCR_INVADERS]);
     search_create(s_roots[SCR_SEARCH]);
     saver_create(s_roots[SCR_SAVER]);
     quicksettings_create(s_roots[SCR_QUICK]);
@@ -489,6 +552,8 @@ void screens_init(void)
 
     screen_show(SCR_HOME);
 }
+
+void screens_sync_power_visibility(void){ ui_power_sync(); }
 
 void screen_set_anim(int on){ s_anim = on ? 1 : 0; }
 

@@ -153,6 +153,26 @@ class SharpDecoderTest(unittest.TestCase):
         subprocess.run([str(self.exe), "poster", str(source), str(output)], check=True)
         self.assertEqual(output.read_bytes(), bytes((12, 57, 209, 255)) * 364 * 364)
 
+    def test_combined_art_sharp_matches_separate_outputs(self):
+        source = self.root / "combined.png"
+        source.write_bytes(png(64, 64, (209, 57, 12)))
+        for kind in ("art", "art-soft"):
+            with self.subTest(kind=kind):
+                with tempfile.TemporaryDirectory(prefix="artdec-combined-") as td:
+                    root = pathlib.Path(td)
+                    separate = root / "separate"
+                    separate.mkdir()
+                    combined = root / "combined"
+                    combined.mkdir()
+                    subprocess.run([str(self.exe), kind, str(source), str(separate)], check=True)
+                    poster = root / "poster.bgra"
+                    subprocess.run([str(self.exe), "poster", str(source), str(poster)], check=True)
+                    sharp = root / "sharp.bgra"
+                    subprocess.run([str(self.exe), kind + "-sharp", str(source), str(combined), str(sharp)], check=True)
+                    for name in ("c.bmp", "t.bmp", "b.bmp"):
+                        self.assertEqual((separate / name).read_bytes(), (combined / name).read_bytes(), name)
+                    self.assertEqual(poster.read_bytes(), sharp.read_bytes())
+
     def test_vorbis_ogg_cover_art(self):
         image = png(4, 4, (209, 57, 12))
         ident = (b"\x01vorbis" + struct.pack("<I", 0) + b"\x02" +

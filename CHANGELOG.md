@@ -2,6 +2,19 @@
 
 User-facing changes in diskOS Disco!. Details of each release are in [docs/releases](docs/releases/); everything else is in the Git history. diskOS is beta software.
 
+## 3.8.0
+
+**Built-in games, round-screen polish, faster runtime and background timer gating.** [Release notes](docs/releases/v3.8.0.md)
+
+- **Games:** Flappy Bird and Space Invaders are built in, with landing pages, persistent best scores and screen-off pause.
+- **Layout:** a 360x360 screen audit across themes, appearances and states fixed bezel clipping, metadata fitting and loading/empty/error states.
+- **Touch:** shared 44 px effective hit areas, consistent drag/press-lost handling and gesture arbitration without changing visuals.
+- **Motion:** shared timing/easing tokens, generation-safe animation lifecycle and interrupt-safe transitions.
+- **Performance:** cached radio probes, reused Quick Settings trees and a single `art-sharp` decode for cover/thumb/backdrop/sharp; host before/after and a real-Disc acceptance are recorded in the archived change.
+- **Power:** visibility-gated timers and background polls, pausing hidden game, saver and overlay timers; host diagnostics only, real-Disc battery measurement is deferred.
+- **Installers:** native Windows 11 app and verified automatic FiiO firmware download remain in progress/experimental.
+- **MSA:** evaluated with the pinned toolchain and left disabled on the validated scalar build.
+
 ## 3.7.2
 
 **Screensaver modes, a black-screen fix, more Opus covers.** [Release notes](docs/releases/v3.7.2.md)

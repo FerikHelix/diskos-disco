@@ -4,6 +4,7 @@
 #include "art.h"
 #include "theme.h"
 int artdec_inproc(const char *mode, const char *input, const char *out);   /* artdec_inproc.c */
+int artdec_inproc_art(const char *mode, const char *input, const char *out, const char *sharp_out);
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -167,7 +168,7 @@ void art_kill_all(void){
 static __thread int t_art_exit = -1;
 int art_last_exit(void){ return t_art_exit; }
 static int art_run_helper(const char *input, const char *saver_raw, const char *cover_bmp,
-                    const char *thumb_bmp, const char *backdrop_bmp, int cancellable, unsigned gen0,
+                    const char *thumb_bmp, const char *backdrop_bmp, const char *sharp_out, int cancellable, unsigned gen0,
                     int64_t deadline_ms, int raw_size){
     t_art_exit = -1;
     if(art_now_ms() >= deadline_ms) return -1;     /* request deadline already spent: never start another child */
@@ -176,13 +177,11 @@ static int art_run_helper(const char *input, const char *saver_raw, const char *
      * or failed attempt can never be mistaken for a result. */
     char stage[64]; snprintf(stage, sizeof stage, "/tmp/.diskos-artdec-XXXXXX");
     if(!mkdtemp(stage)) return -1;
-    char sc[96], st_[96], sb[96], sv[96];
+    char sc[96], st_[96], sb[96], sv[96], ss[96];
     snprintf(sc, sizeof sc, "%s/c.bmp", stage); snprintf(st_, sizeof st_, "%s/t.bmp", stage); snprintf(sb, sizeof sb, "%s/b.bmp", stage);
-    snprintf(sv, sizeof sv, "%s/v.bgra", stage);
+    snprintf(sv, sizeof sv, "%s/v.bgra", stage); snprintf(ss, sizeof ss, "%s/s.bgra", stage);
     /* the same arguments the standalone diskos-artdec takes */
-    char *argv_art[] = { "diskos-artdec", th_simple()?"art-soft":"art", (char *)input, stage, NULL };
-    char *argv_sav[] = { "diskos-artdec", raw_size == 364 ? "poster" : "saver", (char *)input, sv, NULL };
-    char **argv = saver_raw ? argv_sav : argv_art;
+    const char *art_mode = sharp_out ? (th_simple() ? "art-soft-sharp" : "art-sharp") : (th_simple() ? "art-soft" : "art");
     /* The decoder runs IN this thread (artdec_inproc.c): no child process, no fork, no slot to leak. A skip or an
      * SD revocation before it starts stops it here; one that lands while it runs is honoured just below, before
      * anything is published (the decode itself is short and bounded by its own size/pixel/memory limits). */
@@ -191,13 +190,19 @@ static int art_run_helper(const char *input, const char *saver_raw, const char *
     int stale = (cancellable && g_cancel_gen != gen0) || (t_kill_armed && g_kill_gen != t_kill0);
     pthread_mutex_unlock(&g_pid_mu);
     if(stale){ ret = -2; goto cleanup; }
-    t_art_exit = artdec_inproc(argv[1], argv[2], argv[3]);
+    t_art_exit = saver_raw ? artdec_inproc(raw_size == 364 ? "poster" : "saver", input, sv)
+                           : sharp_out ? artdec_inproc_art(art_mode, input, stage, ss)
+                                       : artdec_inproc(art_mode, input, stage);
     if(t_art_exit != 0) goto cleanup;                              /* no picture, unsupported, bad input or limit */
     /* publish only a complete set with the exact expected layout, and only if this request is still current */
     if(saver_raw){
         struct stat vs;
         if(stat(sv, &vs) != 0 || !S_ISREG(vs.st_mode) || vs.st_size != raw_size * raw_size * 4) goto cleanup;
     } else if(!art_bmp_valid(sc, 148) || !art_bmp_valid(st_, 42) || !art_bmp_valid(sb, 360)) goto cleanup;
+    if(sharp_out){
+        struct stat ss_st;
+        if(stat(ss, &ss_st) != 0 || !S_ISREG(ss_st.st_mode) || ss_st.st_size != 364 * 364 * 4) goto cleanup;
+    }
     /* The final "still wanted?" check and the renames happen under g_pid_mu, the lock every cancellation and
      * revocation takes: no cancel can land between the check and the publish. (Renames are within tmpfs.) */
     pthread_mutex_lock(&g_pid_mu);
@@ -208,18 +213,19 @@ static int art_run_helper(const char *input, const char *saver_raw, const char *
     /* all or nothing: a later rename failing takes back the earlier ones */
     else if(rename(st_, thumb_bmp) != 0){ unlink(cover_bmp); ret = -1; }
     else if(rename(sb, backdrop_bmp) != 0){ unlink(cover_bmp); unlink(thumb_bmp); ret = -1; }
+    else if(sharp_out && rename(ss, sharp_out) != 0){ unlink(cover_bmp); unlink(thumb_bmp); unlink(backdrop_bmp); ret = -1; }
     else ret = 0;
     pthread_mutex_unlock(&g_pid_mu);
 cleanup:
-    unlink(sc); unlink(st_); unlink(sb); unlink(sv);               /* whatever is left of this attempt */
+    unlink(sc); unlink(st_); unlink(sb); unlink(sv); unlink(ss);    /* whatever is left of this attempt */
     rmdir(stage);
     return ret;
 }
 
 static int art_run_pipeline(const char *input, const char *cover_bmp,
-                    const char *thumb_bmp, const char *backdrop_bmp, int cancellable, unsigned gen0,
+                    const char *thumb_bmp, const char *backdrop_bmp, const char *sharp_out, int cancellable, unsigned gen0,
                     int64_t deadline_ms){
-    return art_run_helper(input, NULL, cover_bmp, thumb_bmp, backdrop_bmp, cancellable, gen0, deadline_ms, 360);
+    return art_run_helper(input, NULL, cover_bmp, thumb_bmp, backdrop_bmp, sharp_out, cancellable, gen0, deadline_ms, 360);
 }
 
 /* Sibling cover filenames tried when a track has no embedded art, in this order. The helper recognises JPEG,
@@ -264,7 +270,7 @@ unsigned art_cancel_gen(void){
  * art_cancel), so the per-child gen check trips and no obsolete decode runs - even if the skip lands after
  * the caller validated its request but before we get here. */
 static int art_make_all_ex_gen_leased(const char *track, const char *cover_bmp,
-                    const char *thumb_bmp, const char *backdrop_bmp, int cancellable, unsigned gen0){
+                    const char *thumb_bmp, const char *backdrop_bmp, const char *sharp_out, int cancellable, unsigned gen0){
     /* ONE 15s deadline across the whole request (embedded + every sibling-cover attempt), so a slow/hung
      * album can't hold g_decode_mu for attempts x 15s. Absolute monotonic so every attempt shares it. */
     int64_t deadline = art_now_ms() + 15000;
@@ -273,7 +279,7 @@ static int art_make_all_ex_gen_leased(const char *track, const char *cover_bmp,
     if(t_kill_preset_valid){ t_kill0 = t_kill_preset; t_kill_preset_valid = 0; }
     else { pthread_mutex_lock(&g_pid_mu); t_kill0 = g_kill_gen; pthread_mutex_unlock(&g_pid_mu); }
     t_kill_armed = 1;
-    int r = art_run_pipeline(track, cover_bmp, thumb_bmp, backdrop_bmp, cancellable, gen0, deadline);
+    int r = art_run_pipeline(track, cover_bmp, thumb_bmp, backdrop_bmp, sharp_out, cancellable, gen0, deadline);
     if(r == 0){ t_kill_armed = 0; return 0; }     /* embedded art */
     if(r == -2){ t_kill_armed = 0; return -1; }   /* superseded or revoked - stop */
 
@@ -289,7 +295,7 @@ static int art_make_all_ex_gen_leased(const char *track, const char *cover_bmp,
         int n = snprintf(cov, sizeof cov, "%.*s/%s", (int)dlen, track, ART_COVER_NAMES[i]);
         if(n <= 0 || n >= (int)sizeof cov) continue;
         if(access(cov, R_OK) != 0) continue;       /* not present */
-        r = art_run_pipeline(cov, cover_bmp, thumb_bmp, backdrop_bmp, cancellable, gen0, deadline);
+        r = art_run_pipeline(cov, cover_bmp, thumb_bmp, backdrop_bmp, sharp_out, cancellable, gen0, deadline);
         if(r == 0)  break;                          /* rendered from the external cover */
         if(r == -2) break;                          /* superseded or revoked between attempts - stop */
     }
@@ -310,7 +316,7 @@ static int art_make_raw(const char *track, const char *out_raw, int64_t deadline
     if(!sd_io_begin()) return -1;
     t_kill0 = kill0; t_kill_armed = 1;
     int64_t deadline = deadline_ms;                           /* fixed when the request was POSTED, not now */
-    int r = art_run_helper(track, out_raw, NULL, NULL, NULL, cancellable, gen0, deadline, size);
+    int r = art_run_helper(track, out_raw, NULL, NULL, NULL, NULL, cancellable, gen0, deadline, size);
     if(r == -1){
         const char *slash = strrchr(track, '/');
         size_t dlen = slash ? (size_t)(slash - track) : 0;
@@ -321,7 +327,7 @@ static int art_make_raw(const char *track, const char *out_raw, int64_t deadline
             char cov[1024];
             int n = snprintf(cov, sizeof cov, "%.*s/%s", (int)dlen, track, ART_COVER_NAMES[i]);
             if(n <= 0 || n >= (int)sizeof cov || access(cov, R_OK) != 0) continue;
-            r = art_run_helper(cov, out_raw, NULL, NULL, NULL, cancellable, gen0, deadline, size);
+            r = art_run_helper(cov, out_raw, NULL, NULL, NULL, NULL, cancellable, gen0, deadline, size);
             if(r == 0 || r == -2) break;
         }
     }
@@ -383,7 +389,8 @@ int art_make_all(const char *track, const char *cover_bmp,
     return art_make_all_ex(track, cover_bmp, thumb_bmp, backdrop_bmp, 0);   /* NOLINT */
 }
 
-int art_make_all_ex_gen(const char *track, const char *cover_bmp, const char *thumb_bmp, const char *backdrop_bmp, int cancellable, unsigned gen0){
+int art_make_all_ex_gen_sharp(const char *track, const char *cover_bmp, const char *thumb_bmp, const char *backdrop_bmp,
+                              const char *sharp_out, int cancellable, unsigned gen0){
     /* Capture the revocation token BEFORE admission: taken after sd_io_begin, a revocation landing in between
      * would be absorbed into the snapshot and the request would still fork a decoder. */
     unsigned kill0;
@@ -391,10 +398,14 @@ int art_make_all_ex_gen(const char *track, const char *cover_bmp, const char *th
     pthread_mutex_lock(&g_pid_mu); art_reap_leftovers_locked(); kill0 = g_kill_gen; pthread_mutex_unlock(&g_pid_mu);
     if(!sd_io_begin()) return -1;
     t_kill_preset = kill0; t_kill_preset_valid = 1;
-    int result = art_make_all_ex_gen_leased(track, cover_bmp, thumb_bmp, backdrop_bmp, cancellable, gen0);
+    int result = art_make_all_ex_gen_leased(track, cover_bmp, thumb_bmp, backdrop_bmp, sharp_out, cancellable, gen0);
     t_kill_preset_valid = 0;
     sd_io_end();
     return result;
+}
+
+int art_make_all_ex_gen(const char *track, const char *cover_bmp, const char *thumb_bmp, const char *backdrop_bmp, int cancellable, unsigned gen0){
+    return art_make_all_ex_gen_sharp(track, cover_bmp, thumb_bmp, backdrop_bmp, NULL, cancellable, gen0);
 }
 
 /* ---- default artwork ----------------------------------------------------------------------------------------

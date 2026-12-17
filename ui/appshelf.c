@@ -67,6 +67,12 @@ static void scan(void){
     if(g_nall < MAXA)   /* last, so the default five pins stay as they were; same id as its Shortcuts entry (apps.c) */
         add_builtin("cat-dash", "Cat Dash", "Jump the boxes, duck the birds.", "Tap to jump, swipe up for a long jump,\nswipe down to duck.",
                     "Play", APP_BUILTIN_RUNNER, NULL);
+    if(g_nall < MAXA)
+        add_builtin("flappy-bird", "Flappy Bird", "Tap to flap. Dodge the pipes.", "Tap to flap through the pipes.\nGravity does the rest.",
+                    "Play", APP_BUILTIN_FLAPPY, NULL);
+    if(g_nall < MAXA)
+        add_builtin("space-invaders", "Space Invaders", "Drag to move. Tap to fire.", "Clear each wave and protect the shields.\nEvery wave gets faster.",
+                    "Play", APP_BUILTIN_INVADERS, NULL);
 }
 static int find_id(const char *id){ for(int i = 0; i < g_nall; i++) if(id[0] && !strcmp(g_all[i].id, id)) return i; return -1; }
 static void pins_load(void){

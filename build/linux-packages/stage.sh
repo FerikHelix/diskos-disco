@@ -1,6 +1,6 @@
 #!/bin/sh
-# SPDX-License-Identifier: MIT
-# Copyright (c) 2026 diskOS contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 diskOS contributors
 #
 # Stage the diskOS Disco! Linux app into a package root (used by the Fedora .spec and the Arch PKGBUILD):
 #   /opt/diskos-disco/                 the installer, payload (mq_ui), owner-key tools, static flash tools

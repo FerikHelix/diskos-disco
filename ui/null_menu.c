@@ -42,14 +42,15 @@ static void paint(null_menu_t *m)
     if(m->painted && m->pos==m->painted_pos && pressed==m->painted_pressed && m->down==m->painted_down)return;
     m->painted=1;m->painted_pos=m->pos;m->painted_pressed=pressed;m->painted_down=m->down;
     for (int i = 0; i < m->count; i++) {
-        int x=(int)roundf(i*CELL-m->pos);
-        lv_obj_set_x(m->labels[i],x);
+        int x=(int)roundf(i*CELL-m->pos), old=lv_obj_get_x(m->labels[i]);
+        int vis_new=x + 126 > -42 && x < 318, vis_old=old + 126 > -42 && old < 318;
+        if(old != x && (vis_new || vis_old)) lv_obj_set_x(m->labels[i],x);
         lv_color_t color=pressed==i?m->on:m->idle;
         if(!lv_color_eq(lv_obj_get_style_text_color(m->labels[i],0),color))lv_obj_set_style_text_color(m->labels[i],color,0);
     }
     float max = maxpos(m);
     int x=(int)roundf(max>0?(RAIL_W-THUMB_W)*m->pos/max:0);
-    lv_obj_set_x(m->thumb,x);
+    if(lv_obj_get_x(m->thumb) != x) lv_obj_set_x(m->thumb,x);
     lv_color_t color=m->down?m->on:m->idle;
     if(!lv_color_eq(lv_obj_get_style_bg_color(m->thumb,0),color))lv_obj_set_style_bg_color(m->thumb,color,0);
 }

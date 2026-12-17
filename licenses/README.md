@@ -15,7 +15,10 @@ bundles. See `../NOTICE.md` for the component->license mapping and the static-li
 | xz 5.8.4 liblzma (macOS arm64 dylib) | 0BSD; source also contains GPL-2.0-or-later parts | [`0BSD-xz.txt`](0BSD-xz.txt), [`XZ-COPYING.txt`](XZ-COPYING.txt), [`GPL-2.0.txt`](GPL-2.0.txt) |
 | zstd 1.5.7 library (macOS arm64 dylib) | BSD-3-Clause or GPL-2.0-only; source also has MIT/BSD-2-Clause parts | [`BSD-3-Clause-zstd.txt`](BSD-3-Clause-zstd.txt), [`GPL-2.0-zstd.txt`](GPL-2.0-zstd.txt); full source in `../corresponding-source/macos-arm64/` |
 | glibc (static in usbboot/mksquashfs/unsquashfs) | LGPL-2.1-or-later | [`LGPL-2.1.txt`](LGPL-2.1.txt); corresponding source in `../corresponding-source/glibc_2.39*` (see `../NOTICE.md` for the relink path) |
-| PyInstaller bootloader (only for a self-built onefile) | GPL-2.0 + bootloader exception | [`GPL-2.0.txt`](GPL-2.0.txt) + exception note in `../NOTICE.md` |
+| PyInstaller bootloader (Windows package and self-built onefile) | GPL-2.0 + bootloader exception | [`GPL-2.0.txt`](GPL-2.0.txt) + exception note in `../NOTICE.md` |
+| MSYS2 runtime 3.6.10 (`msys-2.0.dll` beside the Windows tools) | LGPL-3.0-or-later with Cygwin linking exception; newlib/BSD per-file terms | [`windows/README.md`](windows/README.md); source asset `msys2-runtime-3.6.10-6.src.tar.zst` fetched/verified by `../build/fetch-windows-sources.sh` |
+| LZO 2.10, libusb 1.0.27, zlib, GCC libgcc/UCRT and mingw-w64 CRT (static/Windows tools) | GPL-2.0-or-later, LGPL-2.1-or-later, zlib, GPL-3.0-or-later with GCC Runtime Exception, mingw-w64 notices | [`windows/README.md`](windows/README.md), [`GPL-2.0.txt`](GPL-2.0.txt), [`LGPL-2.1.txt`](LGPL-2.1.txt), [`../build/WINDOWS_FROZEN_DEPENDENCIES.md`](../build/WINDOWS_FROZEN_DEPENDENCIES.md) |
+| diskOS earlier releases (through the pre-native-Windows release) | MIT | [`MIT-diskos-pre-native-windows.txt`](MIT-diskos-pre-native-windows.txt) |
 | zlib / liblzma (static in squashfs-tools) | zlib / public-domain | permissive notices travel with the squashfs-tools sources the build script fetches |
 | pyusb | BSD-3-Clause | [`BSD-3-Clause-pyusb.txt`](BSD-3-Clause-pyusb.txt) (verbatim from pyusb 1.3.1) |
 | pycryptodome | BSD-2-Clause + public-domain | [`pycryptodome-LICENSE.txt`](pycryptodome-LICENSE.txt) (verbatim from pycryptodome 3.23.0) |
@@ -57,10 +60,12 @@ obligations (corresponding source + relink path; see `../NOTICE.md`). The macOS 
 the corresponding source.
 
 ## diskOS's own license
-The **Python installer, build scripts, and docs** are licensed **MIT** - `Copyright (c) 2026 diskOS
-contributors`. See [`../LICENSE`](../LICENSE). The **diskOS UI source** (`ui/`, built to
-`payload/mq_ui`) is licensed **GPL-3.0-or-later** (`GPL-3.0.txt`, `../ui/COPYING`; (c) diskOS
-contributors) - deliberately separate from the MIT tooling so UI forks stay open. Its embedded
+The **Python installer, build scripts, tests, docs and UI source** (`ui/`, built to `payload/mq_ui`)
+are licensed **GPL-3.0-or-later** - `Copyright (C) 2026 diskOS contributors`. See
+[`../LICENSE`](../LICENSE), [`GPL-3.0.txt`](GPL-3.0.txt) and [`../ui/COPYING`](../ui/COPYING).
+Earlier releases were MIT; that permission is preserved in
+[`MIT-diskos-pre-native-windows.txt`](MIT-diskos-pre-native-windows.txt). Third-party components keep
+their own licences below. The UI's embedded
 third-party notices - LVGL (MIT), SQLite (public domain), JSMN (MIT), md5 (public domain), and
 Montserrat / Source Han Sans / Font Awesome / IBM Plex Mono / Doto, Monoton (the boot splash) and the theme fonts (Inter, DSEG7 Classic, JetBrains Mono, Space Grotesk, IBM Plex Sans, Nunito, Courier Prime, Rubik Glitch) (OFL-1.1), and the built-in Boomshine game (MIT, `MIT-Boomshine.txt`) with its
 DejaVu Sans glyphs (`LICENSE-DejaVu.txt`) - ship in this directory and in

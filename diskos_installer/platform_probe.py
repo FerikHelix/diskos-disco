@@ -1,13 +1,17 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 diskOS contributors
 """Host OS/arch detection and Snowsky-Disc device presence checks.
 
 Device USB identities we care about:
   - Ingenic X2000 mask-ROM (flashing mode):  VID:PID 0a108:eaef  (a108:eaef)
   - normal running device (not used for flashing) is a different id.
 
-We enumerate USB via pyusb (bundled) so we don't depend on `lsusb` being present.
+Windows uses the built-in SetupAPI/CM APIs (windows_usb.py), never pyusb/lsusb. Linux/macOS
+enumerate USB via pyusb (bundled) so we don't depend on `lsusb` being present.
 """
 
 import platform
+import struct
 import sys
 
 MASKROM_VID = 0x0a108 & 0xFFFF  # printed as a108 by lsusb; VID field is 0xa108
@@ -33,14 +37,31 @@ def host():
     return os_key, arch
 
 
+def windows_native_runtime():
+    """Native x64 Windows CPython; MSYS/Cygwin shells or ARM/32-bit do not qualify."""
+    return (sys.platform == "win32" and platform.system() == "Windows"
+            and host() == ("windows", "x86_64") and struct.calcsize("P") == 8
+            and platform.python_implementation() == "CPython")
+
+
 def host_tag():
     o, a = host()
     return f"{o}-{a}"
 
 
 def is_supported():
-    o, _ = host()
+    o, a = host()
+    if o == "windows":
+        return a == "x86_64" and windows_native_runtime()
     return o in ("linux", "macos")
+
+
+def host_status():
+    if is_supported():
+        return "supported"
+    if host()[0] == "windows":
+        return "unsupported Windows architecture or runtime (needs native x64 CPython)"
+    return "UNSUPPORTED"
 
 
 def distro_info():
@@ -164,6 +185,18 @@ def maskrom_access(sys_root="/sys/bus/usb/devices", dev_root="/dev/bus/usb"):
     """Can this user OPEN the mask-ROM device, the way usbboot will? Seeing it (maskrom_count) is not enough: on
     Linux the node is root-only until the udev rule grants access (GitHub #10: counted, then usbboot failed E301).
     Returns ("ok"|"denied"|"unknown", detail). "unknown" = not Linux, no device, or an unexpected error."""
+    if host()[0] == "windows":
+        from .windows_usb import driver_inventory, require_target
+        from .errors import PreflightError
+        try:
+            result = driver_inventory()
+        except PreflightError as e:
+            return "unknown", str(e)
+        try:
+            require_target(result)
+        except PreflightError as e:
+            return ("denied" if result.get("state") == "driver" else "unknown"), str(e)
+        return "unknown", "WinUSB bound; native open/claim/control diagnostic verifies access"
     import errno
     import os
     nodes = maskrom_nodes(sys_root, dev_root)
@@ -185,6 +218,12 @@ def maskrom_access(sys_root="/sys/bus/usb/devices", dev_root="/dev/bus/usb"):
 def maskrom_count():
     """How many devices are currently in mask-ROM mode. Prefers pyusb, falls back
     to lsusb, returns -1 if neither is available (caller should warn)."""
+    if host()[0] == "windows":
+        from .windows_usb import inventory
+        try:
+            return inventory()["count"]
+        except (OSError, ValueError):
+            return -1
     n = _maskrom_count_pyusb()
     if n is not None:
         return n

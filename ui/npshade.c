@@ -10,6 +10,7 @@
  * dimmed part closes it. Style 1, "Classic" (the default), keeps today's behaviour: the pull opens Quick settings.
  * Every theme draws the same shape in its own colours and type. */
 #include "npshade.h"
+#include "power_sched.h"
 #include "screens.h"
 #include "theme.h"
 #include "theme_kit.h"
@@ -17,6 +18,7 @@
 #include "braun2.h"
 #include "ipc.h"
 #include "simple_theme.h"
+#include "anim.h"
 #include "musicdb.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -38,6 +40,8 @@ static lv_timer_t *g_tick;
 static int g_cov = COVER, g_py_open = -40, g_py_hidden = -SHADE_H - 40;   /* the cover's size; the panel's y open and hidden */
 static lv_obj_t *g_badge, *g_badge_l, *g_ring;
 static int g_closing;
+static anim_token_t g_tok_panel, g_tok_scrim, g_tok_hint, g_tok_flash;
+static uint32_t g_shade_gen;
 
 int npshade_style(void){ return simple_cfg_get_int("qs_style", 0) == 1; }
 int npshade_active(void){ return g_ov != NULL; }
@@ -83,34 +87,40 @@ static void refresh(void){
     lv_color_t bc = pct >= 0 && pct <= 12 && !chg ? TC(STATUS_DANGER) : TC(TEXT_SECONDARY);
     if(!lv_color_eq(lv_obj_get_style_text_color(g_batt, 0), bc)) lv_obj_set_style_text_color(g_batt, bc, 0);
 }
-static void tick_cb(lv_timer_t *t){ (void)t; if(!ui_display_is_off()) refresh(); }   /* nothing to see with the panel off */
+static int shade_want(void *ctx){(void)ctx;return npshade_active();}
+static void tick_cb(lv_timer_t *t){ (void)t; if(!ui_display_is_off() && npshade_active()) refresh(); }   /* nothing to see with the panel off */
 
-static void ty_exec(void *o, int32_t v){ lv_obj_set_y((lv_obj_t *)o, v); }
-static void opa_exec(void *o, int32_t v){ lv_obj_set_style_bg_opa((lv_obj_t *)o, (lv_opa_t)v, 0); }
-static void fade_exec(void *o, int32_t v){ lv_obj_set_style_opa((lv_obj_t *)o, (lv_opa_t)v, 0); }
-static void anim(void *var, lv_anim_exec_xcb_t cb, int32_t a, int32_t b, uint32_t ms, lv_anim_completed_cb_t done){
-    lv_anim_t x; lv_anim_init(&x); lv_anim_set_var(&x, var); lv_anim_set_exec_cb(&x, cb); lv_anim_set_values(&x, a, b);
-    lv_anim_set_duration(&x, ms); lv_anim_set_path_cb(&x, lv_anim_path_ease_out); if(done) lv_anim_set_completed_cb(&x, done);
-    lv_anim_start(&x);
+static void shade_cancel(void){
+    anim_token_cancel(&g_tok_panel);
+    anim_token_cancel(&g_tok_scrim);
+    anim_token_cancel(&g_tok_hint);
+    anim_token_cancel(&g_tok_flash);
+    g_shade_gen++;
 }
 static void destroy(void){
-    if(g_tick){ lv_timer_delete(g_tick); g_tick = NULL; }
+    shade_cancel();
+    if(g_tick){ ui_power_unwatch(g_tick); lv_timer_delete(g_tick); g_tick = NULL; }
     if(g_ov){ lv_obj_delete(g_ov); g_ov = NULL; }
     g_badge = g_badge_l = g_ring = NULL;
     g_closing = 0;
 }
-static void closed_cb(lv_anim_t *a){ (void)a; destroy(); }
+static void closed_cb(void *ctx){
+    if((uint32_t)(uintptr_t)ctx != g_shade_gen) return;
+    destroy();
+}
 void npshade_close(void){
     if(!g_ov || g_closing) return;
     g_closing = 1;
-    anim(g_panel, ty_exec, lv_obj_get_y(g_panel), g_py_hidden + 20, SHADE_MS, closed_cb);
-    anim(g_scrim, opa_exec, lv_obj_get_style_bg_opa(g_scrim, 0), 0, SHADE_MS, NULL);
-    anim(g_hint, fade_exec, 255, 0, SHADE_MS / 2, NULL);
+    shade_cancel();
+    uint32_t gen = g_shade_gen;
+    anim_token_slide_y(&g_tok_panel, g_panel, lv_obj_get_y(g_panel), g_py_hidden + 20, SHADE_MS, ANIM_EASE_EXIT, closed_cb, (void *)(uintptr_t)gen);
+    anim_token_fade(&g_tok_scrim, g_scrim, lv_obj_get_style_bg_opa(g_scrim, 0), 0, SHADE_MS, ANIM_EASE_STANDARD, NULL, NULL);
+    anim_token_fade(&g_tok_hint, g_hint, 255, 0, SHADE_MS / 2, ANIM_EASE_STANDARD, NULL, NULL);
 }
 /* the second pull: the shade stretches to full screen while its contents fade, then the theme's Quick settings
  * take over (without their own slide, so the shade appears to become them) */
-static void grown_cb(lv_anim_t *a){
-    (void)a;
+static void grown_cb(void *ctx){
+    if((uint32_t)(uintptr_t)ctx != g_shade_gen) return;
     int anim_was = screen_get_anim(); screen_set_anim(0);
     screen_show(SCR_QUICK); quicksettings_refresh(ui_is_playing());
     screen_set_anim(anim_was);
@@ -128,11 +138,13 @@ static int was_swipe(void){   /* a tap that travelled is a swipe the gesture cod
 void npshade_grow(void){
     if(!g_ov || g_closing) return;
     g_closing = 1;
+    shade_cancel();
+    uint32_t gen = g_shade_gen;
     lv_obj_t *parts[] = { g_clock, g_batt, g_cover, g_title, g_artist, g_bar, g_btn[0], g_btn[2], g_handle, g_hint, g_ring, g_badge };
-    for(unsigned i = 0; i < sizeof parts / sizeof parts[0]; i++) if(parts[i]) anim(parts[i], fade_exec, 255, 0, GROW_MS * 2 / 3, NULL);
+    for(unsigned i = 0; i < sizeof parts / sizeof parts[0]; i++) if(parts[i]) anim_fade(parts[i], 255, 0, GROW_MS * 2 / 3, NULL);
     /* the disc slides down until its lower arc clears the glass's corners (at x 0 it is 50 px above its bottom) */
-    anim(g_panel, ty_exec, lv_obj_get_y(g_panel), g_py_open + (360 + 60 - DOME_B), GROW_MS, grown_cb);
-    anim(g_scrim, opa_exec, lv_obj_get_style_bg_opa(g_scrim, 0), 255, GROW_MS, NULL);
+    anim_token_slide_y(&g_tok_panel, g_panel, lv_obj_get_y(g_panel), g_py_open + (360 + 60 - DOME_B), GROW_MS, ANIM_EASE_STANDARD, grown_cb, (void *)(uintptr_t)gen);
+    anim_token_fade(&g_tok_scrim, g_scrim, lv_obj_get_style_bg_opa(g_scrim, 0), 255, GROW_MS, ANIM_EASE_STANDARD, NULL, NULL);
 }
 static void album_ev(lv_event_t *e){
     if(lv_event_get_code(e) != LV_EVENT_SHORT_CLICKED || was_swipe()) return;
@@ -155,9 +167,9 @@ static void cover_ev(lv_event_t *e){   /* tap the cover: play / pause, confirmed
     int was = ui_is_playing();
     if(ui_transport_command("0201000C0000") != 0) return;
     lv_label_set_text(g_flash_l, was ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);   /* what it is now */
-    lv_obj_remove_flag(g_flash, LV_OBJ_FLAG_HIDDEN); lv_anim_delete(g_flash, flash_opa);
-    lv_anim_t a; lv_anim_init(&a); lv_anim_set_var(&a, g_flash); lv_anim_set_exec_cb(&a, flash_opa);
-    lv_anim_set_values(&a, 255, 0); lv_anim_set_delay(&a, 250); lv_anim_set_duration(&a, 450); lv_anim_start(&a);
+    lv_obj_remove_flag(g_flash, LV_OBJ_FLAG_HIDDEN);
+    anim_token_bind(&g_tok_flash, g_flash, flash_opa);
+    anim_token_start_delayed(&g_tok_flash, 255, 0, 450, ANIM_EASE_STANDARD, 250, NULL, NULL);
 }
 
 /* the theme's look: panel colour, accent, type */
@@ -371,9 +383,10 @@ void npshade_open(void){
     }
     layout();
     refresh();
-    g_tick = lv_timer_create(tick_cb, 1000, NULL);
+    g_tick = lv_timer_create(tick_cb, 1000, NULL); ui_power_watch(g_tick, shade_want, NULL);
     /* in: the shade slides down and the screen behind dims, together */
-    anim(g_panel, ty_exec, g_py_hidden, g_py_open, SHADE_MS, NULL);
-    anim(g_scrim, opa_exec, 0, 165, SHADE_MS, NULL);   /* dim enough that the hint reads over any screen */
-    anim(g_hint, fade_exec, 0, 255, SHADE_MS, NULL);
+    shade_cancel();
+    anim_token_slide_y(&g_tok_panel, g_panel, g_py_hidden, g_py_open, SHADE_MS, ANIM_EASE_STANDARD, NULL, NULL);
+    anim_token_fade(&g_tok_scrim, g_scrim, 0, 165, SHADE_MS, ANIM_EASE_STANDARD, NULL, NULL);   /* dim enough that the hint reads over any screen */
+    anim_token_fade(&g_tok_hint, g_hint, 0, 255, SHADE_MS, ANIM_EASE_STANDARD, NULL, NULL);
 }

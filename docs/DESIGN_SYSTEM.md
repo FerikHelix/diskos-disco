@@ -18,3 +18,19 @@ Themes differ on purpose: there's no universal ring angle, font, accent, card ra
 
 Implementation: [theme contract](../themes.md), `ui/theme.c`, `ui/theme_kit.c`, `ui/curvelist.c`, theme modules.
 Settings: [reference](DISPLAY_SETTINGS.md).
+
+## Screen audit exceptions
+
+`docs/SCREEN_AUDIT.md` records the host audit matrix and its intentional exceptions. Rows inside a
+masked vertical scroll-list viewport may pass behind the bezel while scrolling; headers, back/navigation
+controls, fixed buttons, popups and feedback labels must remain fully inside the round safe area.
+Decorative artwork/backgrounds may reach the circle edge. Theme-specific curvature and density stay
+unless they hide or clip a critical control. Use `ui/tests/screen_audit_test.py` as the host gate and
+confirm final bezel/contrast clearance on a real Disc.
+
+## Touch target exceptions
+
+`ui/touch.h` / `ui/touch.c` define the shared effective hit geometry. Interactive controls target at
+least 44x44 px including invisible ext-click padding; narrow theme-native visuals stay unchanged. See
+`docs/TOUCH_AUDIT.md` for the per-theme inventory and documented exceptions (for example, tightly packed
+keyboard keys and rim strips that depend on non-overlapping edge swipe zones).

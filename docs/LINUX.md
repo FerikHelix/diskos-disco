@@ -7,7 +7,7 @@ The Linux app (experimental) has the same tabs as the Windows app:
 | Tab | What it does |
 |---|---|
 | **Check** | Checks this computer (USB access, tools, installer files) and fixes what it can in one click. |
-| **Install** | Installs Disco on the Disc from FiiO's V2.57 ZIP, an `mq_ui` and your update keys (new or existing). |
+| **Install** | Installs Disco on the Disc with the automatically downloaded and verified FiiO V2.57 firmware (or a local ZIP), an `mq_ui` and your update keys (new or existing). |
 | **Update** | Signs an `mq_ui` and writes the `diskos-update` folder to the SD card or a local folder. |
 | **Restore** | Puts back the stock firmware from the backup made during install. |
 
@@ -43,3 +43,9 @@ The command line has `install`, `restore-stock` and `doctor`: see [Install](../R
 Switch the Disc off, hold **Volume Down** and plug in USB. The screen stays black; that's normal. The app installs the
 `public` variant, which keeps USB storage working. It takes about 20 minutes: keep the Disc connected and the computer
 awake until it says **Done**.
+
+With no local firmware ZIP chosen, the installer downloads FiiO's pinned V2.57 archive, verifies its size and SHA-256,
+and reuses the verified cache later; it can be cancelled during the download. Choose a local ZIP instead for offline
+installs. `diskos-installer remove` deletes the cached firmware too. Download errors `E16x` are explained in the
+[README](../README.md#firmware-download-problems); proxies use the standard `HTTPS_PROXY`/`NO_PROXY` variables and
+`SSL_CERT_FILE` can add a CA bundle.

@@ -15,7 +15,8 @@ Disco! 3.0.0 release validation record. The host checks below are complete; the 
 
 See the payload build metadata for its source identity and exact binary checksums. Host UI checks cover Home focus/caption geometry, all main-icon gestures, the USB-C mode tile, modal volume touch protection, Immersive entry/exit and live transport rendering. USB output production-state-machine failure tests and storage lease/recovery tests are run separately. Website checks cover image/link integrity, accent/screen selection and enlarged screen viewing.
 
-Host validation does not establish physical compatibility or battery life. The Windows installer/WSL environment is built by the existing tag workflow; it is not rebuilt locally as part of website previewing.
+Host validation does not establish physical compatibility or battery life. The Windows installer package was built by
+the former tag workflow; it is not rebuilt locally as part of website previewing.
 
 ## Device acceptance before publishing
 

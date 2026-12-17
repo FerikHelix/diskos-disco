@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 diskOS contributors
 """Per-user state so the tool can always put the device back to bone-stock and
 so `remove` can clean up after itself.
 
@@ -9,6 +11,7 @@ Contents:
     state.json            what we've done (installed?, versions, timestamps)
     stock/stock.bin       the saved stock-rootfs image, rebuilt from the user's firmware (for restore-stock)
     stock/stock.sha256    its checksum
+    firmware/             verified downloaded official firmware ZIP cache (owned .part files removed on failure/remove)
     build/                scratch for extract/build (cleaned opportunistically)
 """
 
@@ -51,6 +54,9 @@ def _state_base():
         return env
     if sys.platform == "darwin":
         return os.path.expanduser(f"~/Library/Application Support/{APP}")
+    if sys.platform == "win32":
+        base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~\\AppData\\Local")
+        return os.path.join(base, APP)
     xdg = os.environ.get("XDG_DATA_HOME")
     return os.path.join(xdg, APP) if xdg else os.path.expanduser(f"~/.local/share/{APP}")
 
@@ -369,7 +375,7 @@ def wipe_all():
     if not (os.path.isdir(d) and _is_our_statedir(d)):
         return d, [(d, "not a diskOS state dir (no sentinel or known state) - refusing to delete")]
     try:
-        if os.stat(d).st_uid != os.getuid():
+        if hasattr(os, "getuid") and os.stat(d).st_uid != os.getuid():
             return d, [(d, "state dir is not owned by you - refusing to delete")]
     except OSError as e:
         return d, [(d, str(e))]

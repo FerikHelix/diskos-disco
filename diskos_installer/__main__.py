@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 diskOS contributors
 """diskOS installer CLI.
 
 Commands:
@@ -11,13 +13,19 @@ proven native binaries. Nothing is installed system-wide on Linux/macOS.
 """
 
 import argparse
-import fcntl
+import ctypes
 import os
 import sys
 import tempfile
 
-from diskos_installer import (__version__, bundle, errors, flasher, imagebuild,
-                              platform_probe, service, state, ui)
+try:
+    import fcntl
+except ImportError:  # Windows: named mutex lock below
+    fcntl = None
+
+from diskos_installer import (__version__, bundle, errors, firmware_catalogue,
+                              firmware_fetch, flasher, imagebuild, platform_probe,
+                              service, state, ui)
 from diskos_installer.reporter import CLIReporter
 
 
@@ -27,14 +35,24 @@ from diskos_installer.reporter import CLIReporter
 # stale-lock hazard). Opened READ-ONLY so any user can take the flock on a 0644 file, and O_NOFOLLOW
 # so a planted symlink can't redirect the open (we bail instead of following it). ---
 class _Lock:
-    def __init__(self):
-        # A FIXED absolute path, not tempfile.gettempdir(): $TMPDIR differs between a normal run and a
-        # sudo run (and per-user on macOS), which would hand them SEPARATE locks and defeat the whole
-        # point. /tmp is world-accessible on every supported host (Linux/macOS); Windows is unsupported.
+    """Single-install run lock shared across users on the host.
+
+    POSIX: advisory flock on a fixed /tmp path (auto-released on death).
+    Windows: a Global\\ named mutex (auto-released when the process exits).
+    """
+
+    def __init__(self, windows=None, api=None):
         self.path = "/tmp/diskos-installer.lock"
+        self.windows = (os.name == "nt") if windows is None else bool(windows)
+        self._api = api
         self.fd = None
+        self.mutex = None
 
     def __enter__(self):
+        if self.windows:
+            return self._enter_windows()
+        if fcntl is None:
+            raise SystemExit(ui.red("run lock unavailable: no POSIX file locking on this host"))
         import stat as _stat
         flags = os.O_CREAT | os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
         try:
@@ -57,7 +75,51 @@ class _Lock:
                 "(only one may touch the device at a time)."))
         return self
 
+    def _enter_windows(self):
+        from ctypes import wintypes as w
+        api = self._api
+        if api is None:
+            win_dll = getattr(ctypes, "WinDLL", None)
+            if win_dll is None:
+                raise SystemExit(ui.red("Windows run lock unavailable on this host"))
+            api = win_dll("kernel32", use_last_error=True)
+            api.CreateMutexExW.argtypes = [ctypes.c_void_p, w.LPCWSTR, w.DWORD, w.DWORD]
+            api.CreateMutexExW.restype = w.HANDLE
+            api.WaitForSingleObject.argtypes = [w.HANDLE, w.DWORD]
+            api.WaitForSingleObject.restype = w.DWORD
+            api.ReleaseMutex.argtypes = [w.HANDLE]
+            api.ReleaseMutex.restype = w.BOOL
+            api.CloseHandle.argtypes = [w.HANDLE]
+            api.CloseHandle.restype = w.BOOL
+        self._api = api
+        # MUTEX_MODIFY_STATE | SYNCHRONIZE allows WaitForSingleObject and ReleaseMutex.
+        self.mutex = api.CreateMutexExW(None, "Global\\diskos-installer", 0, 0x100001)
+        if not self.mutex:
+            raise SystemExit(ui.red("could not create the diskOS installer run lock."))
+        result = api.WaitForSingleObject(self.mutex, 0)
+        if result in (0, 0x80):              # WAIT_OBJECT_0 or WAIT_ABANDONED
+            return self
+        api.CloseHandle(self.mutex)
+        self.mutex = None
+        if result == 0x102:                   # WAIT_TIMEOUT: another process holds it
+            raise SystemExit(ui.red(
+                "another diskOS installer is already running. Close it and retry "
+                "(only one may touch the device at a time)."))
+        raise SystemExit(ui.red("could not acquire the diskOS installer run lock."))
+
     def __exit__(self, *exc):
+        if self.windows:
+            if self.mutex and self._api is not None:
+                try:
+                    self._api.ReleaseMutex(self.mutex)
+                except Exception:
+                    pass
+                try:
+                    self._api.CloseHandle(self.mutex)
+                except Exception:
+                    pass
+            self.mutex = None
+            return False
         try:
             if self.fd is not None:
                 fcntl.flock(self.fd, fcntl.LOCK_UN)
@@ -118,20 +180,31 @@ def cmd_doctor(args):
 
     n = platform_probe.maskrom_count()
     if n < 0:
-        ui.warn("device: cannot enumerate USB (pyusb/lsusb unavailable)")
+        ui.warn("device: cannot enumerate USB (Windows SetupAPI or pyusb/lsusb unavailable)")
     elif n == 0:
         ui.info("device: none in mask-ROM mode (normal unless you're about to flash)")
     else:
         (ui.ok if n == 1 else ui.warn)(f"device: {n} in mask-ROM mode")
-        access, where = platform_probe.maskrom_access()   # usbboot must be able to OPEN it, not just see it (#10)
-        if access == "ok":
-            ui.ok(f"device: can be opened by this user ({where})")
-        elif access == "denied":
-            ui.err(f"device: this user cannot open it ({where}) - USB permissions")
-            ui.err(f"  fix: {platform_probe.USB_ACCESS_FIX}")
-            all_ok = False
+        if o == "windows":
+            from diskos_installer import windows_usb
+            try:
+                inv = windows_usb.driver_inventory()
+                ui.info("device: " + windows_usb.driver_description(inv))
+                windows_usb.require_target(inv)
+                ui.ok("device: WinUSB is bound (open/claim/control is verified before flashing)")
+            except errors.PreflightError as e:
+                ui.err(f"device: {e}")
+                all_ok = False
         else:
-            ui.info(f"device: open check skipped ({where})")
+            access, where = platform_probe.maskrom_access()   # usbboot must be able to OPEN it, not just see it (#10)
+            if access == "ok":
+                ui.ok(f"device: can be opened by this user ({where})")
+            elif access == "denied":
+                ui.err(f"device: this user cannot open it ({where}) - USB permissions")
+                ui.err(f"  fix: {platform_probe.USB_ACCESS_FIX}")
+                all_ok = False
+            else:
+                ui.info(f"device: open check skipped ({where})")
 
     try:
         ui.info("OTA state for an image built now: " + imagebuild.describe_ota(imagebuild.resolve_ota_config())
@@ -165,12 +238,10 @@ def _cli_confirm(yes):
 
 def cmd_install(args):
     if not platform_probe.is_supported():
-        ui.err(f"[E101] unsupported host {platform_probe.host_tag()} - Linux/macOS only for now")
-        return 2
-    if not args.firmware and not args.stock:
-        ui.err("[E140] need --firmware <FiiO official update .zip> (or --stock <rootfs.squashfs>).")
+        ui.err(f"[E101] unsupported host {platform_probe.host_tag()} - needs Linux, macOS or Windows 11 x64")
         return 2
     params = {"firmware": args.firmware, "stock": args.stock,
+              "firmware_version": args.firmware_version,
               "ui_binary": args.ui, "variant": args.variant,
               "ota_rootpub": args.ota_key, "no_ota": args.no_ota}
     r = service.do_install(params, CLIReporter(), _cli_confirm(args.yes))
@@ -182,7 +253,9 @@ def cmd_install(args):
 
 
 def cmd_restore_stock(args):
-    r = service.do_restore({"firmware": args.firmware}, CLIReporter(), _cli_confirm(args.yes))
+    r = service.do_restore({"firmware": args.firmware,
+                            "firmware_version": args.firmware_version},
+                           CLIReporter(), _cli_confirm(args.yes))
     return 0 if r.get("ok") else (3 if r.get("aborted") else 1)
 
 
@@ -204,6 +277,19 @@ def cmd_remove(args):
     return 3
 
 
+def _fw_version(value):
+    """Accept 257, 2.57, V2.57 (and the other supported catalogue versions)."""
+    raw = str(value).strip().lower()
+    if raw.startswith("v"):
+        raw = raw[1:]
+    norm = raw.replace(".", "")
+    if norm not in firmware_catalogue.CATALOGUE:
+        raise argparse.ArgumentTypeError(
+            "unsupported firmware version %r (choose from %s)"
+            % (value, ", ".join(sorted(firmware_catalogue.CATALOGUE, reverse=True))))
+    return norm
+
+
 def build_parser():
     p = argparse.ArgumentParser(prog="diskos-installer",
                                 description="Standalone diskOS installer for the FiiO Snowsky Disc.")
@@ -217,8 +303,12 @@ def build_parser():
     d = sub.add_parser("doctor", help="report host, bundled tools, device, and state")
     d.set_defaults(func=cmd_doctor)
 
-    i = sub.add_parser("install", help="build from YOUR stock firmware and flash diskOS")
-    i.add_argument("--firmware", help="FiiO official update .zip (your stock firmware)")
+    i = sub.add_parser("install", help="build from stock firmware and flash diskOS")
+    i.add_argument("--firmware", help="FiiO official update .zip (optional: downloaded and verified when omitted)")
+    i.add_argument("--firmware-version", type=_fw_version,
+                   default=firmware_catalogue.DEFAULT_VERSION, metavar="VERSION",
+                   help="official FiiO firmware version to download when --firmware is omitted: "
+                        "257/V2.57 (default), 240/V2.40, 228/V2.28 or 209/V2.09")
     i.add_argument("--stock", help="pre-extracted stock rootfs.squashfs (instead of --firmware)")
     i.add_argument("--ui", help="diskOS UI binary (default: bundled mq_ui)")
     i.add_argument("--variant", choices=["public", "dev"], default="public",
@@ -233,7 +323,10 @@ def build_parser():
     i.set_defaults(func=cmd_install)
 
     r = sub.add_parser("restore-stock", help="deactivate diskOS (reflash your saved stock rootfs)")
-    r.add_argument("--firmware", help="FiiO update .zip (only needed if no stock image is saved)")
+    r.add_argument("--firmware", help="FiiO update .zip (optional: downloaded and verified if no backup is saved)")
+    r.add_argument("--firmware-version", type=_fw_version,
+                   default=firmware_catalogue.DEFAULT_VERSION, metavar="VERSION",
+                   help="official FiiO firmware version to download when needed: 257/V2.57 (default), 240, 228 or 209")
     r.add_argument("-y", "--yes", action="store_true", help="don't prompt before flashing")
     r.set_defaults(func=cmd_restore_stock)
 
@@ -245,6 +338,9 @@ def build_parser():
 
 
 def main(argv=None):
+    raw = list(sys.argv[1:] if argv is None else argv)
+    if raw == [firmware_fetch.MODE]:
+        return firmware_fetch.helper_main(raw)
     args = build_parser().parse_args(argv)
     # no subcommand, or 'gui' -> launch the graphical installer (under the lock)
     if getattr(args, "cmd", None) in (None, "gui"):

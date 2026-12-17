@@ -325,10 +325,17 @@ static int rfkill_bt_unblocked(void){
 }
 /* BT_OFF / BT_TURNING_ON / BT_ON - what every surface shows (Home icon, Quick Settings, the BT screen).
  * "On" means the radio is unblocked AND bluetoothd runs: an unblocked radio after a failed bring-up is
- * not on. Cheap (/proc + /sys reads, no process spawns), so it can be polled once a second. */
+ * not on. The state is cached briefly so several Quick Settings paints per frame do not each walk /proc;
+ * UI transitions invalidate the cache and a live bring-up marker always wins. */
+#define BT_STATE_CACHE_MS 3000
+static int g_bt_state_cached = -1; static uint32_t g_bt_state_at;
+static void bt_state_invalidate(void){ g_bt_state_cached = -1; }
 int bt_state(void){
-    if(bt_enabling()) return BT_TURNING_ON;
-    return (rfkill_bt_unblocked() && proc_running("bluetoothd")) ? BT_ON : BT_OFF;
+    if(bt_enabling()){ g_bt_state_cached = -1; return BT_TURNING_ON; }
+    if(g_bt_state_cached >= 0 && lv_tick_elaps(g_bt_state_at) < BT_STATE_CACHE_MS) return g_bt_state_cached;
+    int state = (rfkill_bt_unblocked() && proc_running("bluetoothd")) ? BT_ON : BT_OFF;
+    g_bt_state_cached = state; g_bt_state_at = lv_tick_get();
+    return state;
 }
 
 /* powered = bluetoothd up AND adapter Powered: yes */
@@ -1109,6 +1116,7 @@ int ui_bt_live_codec(char *out, int cap){
 /* Full stock bring-up: download the chip firmware patch over /dev/ttyS0 (creates a
  * working hci0 - the step our old bluez-only path lacked), then bluetoothd + agent. */
 static void bt_enable(void){
+    bt_state_invalidate();
     /* Guard against a SECOND concurrent bring-up: if the marker is already present a bring-up is
      * in flight, and starting another detached subshell would have the two kill each other's
      * patchram/daemons (e.g. boot-restore + a user toggle firing close together) -> BT left broken.
@@ -1163,6 +1171,7 @@ static void bt_enable(void){
 }
 static void bt_wifi_quiet_tick(int off);   /* fwd */
 static void bt_disable(void){
+    bt_state_invalidate();
     bt_announce_reset();   /* the next connection after Bluetooth comes back is announced ("Connected: ...") */
     bt_wifi_quiet_tick(1);   /* Wi-Fi back to normal */
     scan_abort();          /* cancel any pending/active scan + the bt_open observer (covers the radio-timeout
@@ -2099,6 +2108,7 @@ static void sw_cb(lv_event_t *e){
 /* Quick Settings tile short-press: flip BT + persist intent, no screen-specific UI.
  * Mirrors sw_cb's actions (bt_boot_restore/keepalive enforce the intent). Returns new state. */
 int bt_toggle(void){
+    bt_state_invalidate();
     int on = (bt_state() == BT_OFF);   /* on or mid-bring-up -> turn off; off -> turn on */
     cfg_set_int("bt_on", on);
     if(on){
@@ -2278,7 +2288,7 @@ void bt_create(lv_obj_t *root){
 
     lv_obj_t *rb = lv_button_create(root);
     lv_obj_remove_style_all(rb);
-    lv_obj_set_size(rb, 34, 34); lv_obj_align(rb, LV_ALIGN_TOP_MID, -106, 59);
+    lv_obj_set_size(rb, 34, 34); lv_obj_align(rb, LV_ALIGN_TOP_MID, -96, 59);
     lv_obj_set_ext_click_area(rb, 8);
     lv_obj_set_style_radius(rb, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_bg_color(rb, TC(SURFACE), 0);
@@ -2307,11 +2317,11 @@ void bt_create(lv_obj_t *root){
     /* less empty space at the top, one legible "Connected to ..." line, a larger hint, a taller list.
      * Shared layout (Disco, Ring, Stone) here; Squash, Null and Braun after their skins below. */
     lv_obj_align(g_hring, LV_ALIGN_TOP_MID, 0, 20); lv_obj_align(g_hglyph, LV_ALIGN_TOP_MID, 0, 48);
-    lv_obj_align(g_sw, LV_ALIGN_TOP_MID, 106, 50); lv_obj_align(rb, LV_ALIGN_TOP_MID, -106, 45);
+    lv_obj_align(g_sw, LV_ALIGN_TOP_MID, 106, 50); lv_obj_align(rb, LV_ALIGN_TOP_MID, -96, 45);
     lv_obj_set_width(g_hname, 296); lv_obj_set_style_text_font(g_hname, ui_font_cjk(18), 0);   /* fits a typical name; longer ones scroll */
     lv_obj_align(g_hname, LV_ALIGN_TOP_MID, 0, 110);
     lv_obj_set_style_text_font(g_hsub, ui_font_cjk(16), 0); lv_obj_align(g_hsub, LV_ALIGN_TOP_MID, 0, 138);
-    lv_obj_set_pos(g_list, (360 - BROW_W) / 2, 162); lv_obj_set_size(g_list, BROW_W, 190);
+    lv_obj_set_pos(g_list, (360 - BROW_W) / 2, 162); lv_obj_set_size(g_list, BROW_W, 132);
     if(th_simple())simple_radio_skin(g_hring,g_hglyph,g_hname,g_hsub,g_sw,rb,g_list);
     if(th_simple()){                                    /* Squash: the same, in its proportions */
         lv_obj_align(g_hring, LV_ALIGN_TOP_MID, 0, 26); lv_obj_align(g_hglyph, LV_ALIGN_TOP_MID, 0, 38);

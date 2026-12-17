@@ -31,33 +31,62 @@
 > Disco is a hobby project, provided as-is with no warranty. An interrupted flash can brick the Disc, so back up your
 > music and keep the stock backup the installer makes. Not affiliated with FiiO, Snowsky or Ingenic.
 
+## Fork changes from diskOS
+
+Disco is built on [b0hemia's diskOS](https://github.com/b0hemia/diskos): the reverse engineering, installer,
+boot/recovery chain, signed updates and base UI. The table below lists the Disco fork's changes on top of that
+base, with community credits where work was contributed. Per-release details are in the
+[changelog](CHANGELOG.md) and [release notes](docs/releases/).
+
+| Area | Before | After / improvement | Credit / status |
+|---|---|---|---|
+| Installers and firmware | Windows needed WSL, a Linux environment and usbipd-win; users had to find and supply the FiiO firmware ZIP | Native Windows 11 app with bundled WinUSB/usbboot/squashfs tools, refreshed Linux packages, and verified automatic firmware download for V2.09-V2.57 with HTTPS allowlist, size/SHA-256 checks, cache and local fallback | zmd22; Windows real-hardware flashing and automatic-download install are still in progress |
+| Themes and appearance | Base diskOS look and fixed themes | Nine themes: Disco, Zune, Graphite, Braun 2.0, Null and Squash, plus Ring, Braun and Stone; light/dark/auto appearance, accents and per-theme options | zmd22; Zune direction by namastecoconut-imagined; Graphite by ericklv |
+| Library and navigation | Basic lists and screen stack | Artwork list, cover wall and Coverflow, Wheel lists, letter wheel, A-Z keypad, round track menus, Shade Quick Settings and Immersive edge shortcuts | zmd22 |
+| Immersive and lyrics | Basic Now Playing playback view | Spinning record, CD or cover Immersive with controls and shortcuts; progressive line motion and word highlighting, estimated timing for line-only lyrics, tap-to-seek | zmd22; progressive lyrics by Grippy98 |
+| Audio and Bluetooth | Stock SBC/AAC/LDAC only; no aptX; USB DAC showed the local track rate; limited Ogg covers | Built-in aptX and aptX HD through BlueALSA, codec choice, crash guard, Quiet Wi-Fi for Bluetooth, correct USB DAC sample-rate display, Ogg Opus/Vorbis covers | zmd22; USB DAC rate by powahbeng; Ogg covers by mean-ui-thread; Ogg Opus by ingvarr777 |
+| Built-in apps and games | Boomshine, Cat Dash and utility apps | Added Flappy Bird and Space Invaders with landing pages, persistent best scores and screen-off pause; Weather, Listening Stats, SongSphere, Album Roulette and Disc Shelf remain built in | zmd22; Cat Dash by ericklv |
+| Power and system controls | Screen Off could leave the panel black; no lock on timeout; screensaver showed the last local song | Lock on timeout, Screen Off recovery fix, screensaver shows USB DAC, BT DAC, AirPlay or USB storage, and USB-C output routing | zmd22; fixes by ericklv, powahbeng and dickofn |
+| Round-screen layout | Clipped headers, overflow and uneven empty/error states across themes | 360x360 audit matrix (722 host renders), bezel-safe headers and controls, fitted or truncated labels with horizontal scrolling only, clearer loading/empty/error states, documented masked-list exceptions | zmd22; host-tested, final wide device review pending |
+| Touch controls | Narrow hit areas on volume arcs, seek lines, sliders and small buttons; drags could be stolen by navigation | Shared 44 px minimum effective hit areas without changing visuals; consistent press, drag, release and press-lost handling with gesture arbitration | zmd22; host-tested, device touch feel check pending |
+| Animations and transitions | Mixed timing and easing rules; stale callbacks and flicker during rapid navigation | Shared motion tokens and generation-safe animation lifecycle; interrupt-safe screen transitions, less full-screen redraw, hidden-label animation stop | zmd22; host-tested, device smoothness review pending |
+| Battery and background work | Hidden timers, polls and game timers kept running and waking the CPU | Visibility and state-gated timers and polls through `power_sched`; hidden game, saver and overlay timers pause; keep-alive allowlist documented; host `power-test` diagnostics | zmd22; host diagnostics only, real-Disc battery measurement deferred, no battery-drain claim |
+| Runtime performance | Repeated BT/Wi-Fi `/proc` probes on Quick Settings paint; Quick Settings trees rebuilt on every entry; two artwork decodes per cover; Null drag style churn | Cached radio probes (3 s), reused Quick Settings trees when config is unchanged, one `art-sharp` decode for cover/thumb/backdrop/sharp, fewer Null drag style writes. Host before/after: startup first frame 3-8% faster, Quick Settings entry 64-88% faster, Quick Settings idle 55-86% less, cover+sharp decode 50.8 -> 37.6 ms | zmd22; real-Disc test accepted as faster and good; MSA evaluation left disabled |
+| CJK text | Japanese and Korean titles often rendered as tofu; Null and Graphite missed the fallback chain | JIS X 0208 kana and kanji, all modern Hangul syllables (U+AC00-U+D7A3), fallback in every theme while Latin keeps the theme font, coverage tests | zmd22; released in 3.7.3 |
+| Project and verification | Ad-hoc checks and scattered notes | OpenSpec specs and change archives, audit docs (`POWER_AUDIT`, `SCREEN_AUDIT`, `TOUCH_AUDIT`), host diagnostics (`runtime_perf_test`, `power-test`, `touch-test`, `motion-test`, `screen_audit_test`), game/CJK tests and pinned MIPS toolchain build flow | zmd22 |
+
+**Verification notes:** host tests cover all dev features. Runtime performance was accepted on the real Disc.
+Automatic firmware download, final device touch/motion/screen/game reviews and native Windows real-hardware
+flashing are still in progress or pending.
+
 ## What you get
 
 - **Nine themes:** Disco, Zune, Graphite, Braun 2.0, Null and Squash, plus the classic Ring, Braun and Stone.
-- **A library built around artwork:** albums as a list, a wall of covers or Coverflow; Wheel scrolling; A–Z jumps.
+- **A library built around artwork:** albums as a list, a wall of covers or Coverflow; Wheel scrolling; A-Z jumps.
 - **Immersive mode:** a spinning record, CD or cover, with lyrics that light up word by word.
-- **Built-in apps:** Weather, Listening Stats, SongSphere, Album Roulette, Disc Shelf, Boomshine and Cat Dash.
+- **Built-in apps and games:** Weather, Listening Stats, SongSphere, Album Roulette, Disc Shelf, Boomshine, Cat Dash, Flappy Bird and Space Invaders.
 - **Bluetooth** with SBC, AAC, LDAC and aptX / aptX HD ([experimental](docs/BLUETOOTH.md)).
 - **Updates from the SD card**, signed with your own keys, with automatic rollback if something goes wrong.
 
 FiiO's own player still handles the audio underneath; Disco is everything you see and touch. Take the
 [tour](docs/DISCO_TOUR.md) for more.
 
-**New in 3.7.2:** the screensaver shows USB DAC, BT DAC, AirPlay or USB storage, a black-screen fix after Screen Off,
-and cover art in more Opus files. [Release notes](docs/releases/v3.7.2.md)
+**New in 3.8.0:** built-in Flappy Bird and Space Invaders, the round-screen layout and touch target passes,
+smoother interrupt-safe motion, faster startup, Quick Settings and artwork performance, and visibility-gated
+background timers. [Release notes](docs/releases/v3.8.0.md)
 
 ## Install
 
 You need:
 
 - a Disc on **FiiO firmware V2.57**: stock, not upstream diskOS or another build ([how to go back](#going-back)),
-- FiiO's V2.57 firmware ZIP, `SNOWSKY_DISC_update_20260909_v257.zip`,
+- an internet connection for the first install: the installer downloads and verifies FiiO's official V2.57 firmware ZIP automatically (a local `--firmware` ZIP still works offline),
 - a USB data cable, plugged straight into the computer (no hub),
 - about 30 minutes.
 
 | Your computer | How |
 |---|---|
-| **Windows 11** | Download **[diskOS-Disco-for-Windows.zip](https://github.com/zmd22/diskos-disco/releases/latest/download/diskOS-Disco-for-Windows.zip)**, extract it and run `diskOS-Disco.exe`. [Windows guide](docs/WINDOWS.md) |
+| **Windows 11** | Download **[diskOS-Disco-for-Windows.zip](https://github.com/zmd22/diskos-disco/releases/latest/download/diskOS-Disco-for-Windows.zip)**, extract the whole folder and run `diskos-installer.exe`. [Windows guide](docs/WINDOWS.md) |
 | **Linux** | Install the Fedora or Arch package from the [latest release](https://github.com/zmd22/diskos-disco/releases/latest), or use the command line below. [Linux guide](docs/LINUX.md) |
 | **macOS** | Command line. [macOS guide](docs/MACOS.md) |
 
@@ -73,16 +102,37 @@ sh ui/tools/owner-keys/diskos-keys.sh          # once: make your update keys in 
 cp diskos-keys/diskos-root.pub.pem payload/
 ./install.sh                                   # once: set up this computer
 ./diskos-installer install \
-  --firmware SNOWSKY_DISC_update_20260909_v257.zip \
   --variant public \
   --ui payload/mq_ui \
   --ota-key payload/diskos-root.pub.pem         # leave this out if you made no keys
 ```
 
+The installer downloads the official FiiO firmware into its state folder, checks the exact size and SHA-256, and
+reuses that verified copy next time. To install offline, add `--firmware SNOWSKY_DISC_update_20260909_v257.zip`; use
+`--firmware-version 240` (or 228/209) to choose another supported stock version. The Linux app has the same automatic
+download, a version dropdown and a Cancel button during the download.
+
 When asked, put the Disc in flash mode: switch it off, hold **Volume Down** and plug in USB. The screen stays black;
 that's normal. If you made keys, check that the `ota: ON … key sha256` line matches
 `sha256sum payload/diskos-root.pub.pem` before you answer `y`. Always use `--variant public`; `dev` turns off USB
 storage.
+
+### Firmware download problems
+
+Downloads use HTTPS to FiiO's firmware hosts only, follow at most five redirects to allowed hosts, and respect the
+usual `HTTPS_PROXY`/`NO_PROXY` environment variables. `SSL_CERT_FILE` can point at a custom CA bundle. The installer
+never redistributes FiiO firmware; `remove` deletes the verified cache too.
+
+| Code | What to do |
+|---|---|
+| `E160`–`E162` | Download error/timeout: check the connection and retry. |
+| `E163` | Download took too long: retry, or download the ZIP in a browser and pass `--firmware`. |
+| `E164` | TLS/certificate check failed: check the computer's date and network proxy/TLS settings, or use a local ZIP. |
+| `E165` | FiiO returned an HTTP error: try again later, or use a local ZIP. |
+| `E166` | URL/redirect refused: the download host was not FiiO's allowlisted HTTPS host; use a local ZIP. |
+| `E167`–`E168` | Size or SHA-256 mismatch: the transfer was incomplete or not the pinned official file; retry, or use a local ZIP. |
+| `E169` | Disk full: free space and retry. |
+| `E170` | Download cancelled: the partial file was removed; retry starts from byte zero. |
 
 Without keys, Disco works, but you can't install updates from the SD card later. Keep the `diskos-keys` folder
 private and backed up: it's the only way to sign updates for your Disc.
@@ -91,7 +141,7 @@ private and backed up: it's the only way to sign updates for your Disc.
 
 Once Disco is installed, new versions go on through the SD card. No reflashing.
 
-1. **Make a signed update.** Use the Update tab in the Windows or Linux app, or the command line:
+1. **Make a signed update.** Use Advanced options in the Windows app, the Update tab in the Linux app, or the command line:
    `sh ui/tools/owner-keys/diskos-sign.sh path/to/mq_ui 3.7.2` (writes `./diskos-update/`).
 2. **Copy the six files** into `diskos-update/` at the root of the SD card, overwriting the old ones.
 3. **On the Disc:** **Settings › System › Maintenance › Update from SD Card › Update**, then restart.
@@ -119,7 +169,7 @@ goes back to the previous version by itself. Details and troubleshooting: [Updat
 - **Switch to FiiO's interface:** **Settings › System › Controls › Default UI › Stock**. Holding **Volume Up** at
   power-on boots the other one, once.
 - **Remove Disco:** the Restore tab in the apps, or `./diskos-installer restore-stock`. This flashes back the backup
-  made during install. Windows keeps it in `%LOCALAPPDATA%\diskOS-Disco\backup`; copy it somewhere safe.
+  made during install. Windows keeps it in `%LOCALAPPDATA%\diskos-installer\stock`; copy it somewhere safe.
 - What stays and what goes in each case: [Flashing and switching](docs/SWITCHING.md).
 
 ## Build it yourself
@@ -128,12 +178,17 @@ goes back to the previous version by itself. Details and troubleshooting: [Updat
 
 ## Thanks
 
-- **[namastecoconut-imagined](https://github.com/namastecoconut-imagined/diskos-disco-zune)** for the original Zune
-  theme Disco's is built on.
 - **[b0hemia](https://github.com/b0hemia/diskos)** for diskOS: the reverse engineering, installer, boot and recovery
   chain, signed updates and the base UI. [Support b0hemia on Ko-fi](https://ko-fi.com/b0hemia).
-- **diskOS and Disco contributors** for reports, testing and patches, and
-  **[ingvarr777](https://github.com/ingvarr777)** for Ogg Opus support.
+- **[namastecoconut-imagined](https://github.com/namastecoconut-imagined/diskos-disco-zune)** for the original Zune
+  theme Disco's Zune is built on.
+- **[ericklv](https://github.com/ericklv)** for Graphite, Cat Dash, the Screen Off fix and Disc Shelf fixes.
+- **[Grippy98](https://github.com/Grippy98)** for progressive lyrics and the Disc Shelf SMB fix.
+- **[powahbeng](https://github.com/powahbeng)** for USB DAC sample-rate display and screensaver mode support.
+- **[mean-ui-thread](https://github.com/mean-ui-thread)** for Ogg Opus and Vorbis cover art.
+- **[ingvarr777](https://github.com/ingvarr777)** for Ogg Opus support, and **@dickofn** for the lock-on-timeout
+  investigation and measurements.
+- **diskOS and Disco contributors** for reports, testing and patches.
 - **[LVGL](https://lvgl.io)**, SQLite, jsmn, musl, Inter, Montserrat, Font Awesome and everything in
   [NOTICE.md](NOTICE.md).
 - **Dieter Rams** and the Braun SK4, the inspiration for the Braun themes.
@@ -143,8 +198,11 @@ Early commits by "disco" are the maintainer ([zmd22](https://github.com/zmd22)) 
 
 ## License
 
-Installer, scripts and docs: **MIT** ([LICENSE](LICENSE)). [ui/](ui/): **GPL-3.0-or-later** ([COPYING](ui/COPYING)).
-Third-party: [NOTICE.md](NOTICE.md), [SPL_SOURCE.md](SPL_SOURCE.md), [licenses/](licenses/).
+diskOS Disco! (installer, scripts, tests, docs and [ui/](ui/)) is free software under the
+**GNU GPL v3.0 or later** ([LICENSE](LICENSE), [ui/COPYING](ui/COPYING)). Earlier releases were MIT;
+their permission is kept in [licenses/MIT-diskos-pre-native-windows.txt](licenses/MIT-diskos-pre-native-windows.txt).
+Bundled third-party components keep their own licences: [NOTICE.md](NOTICE.md), [SPL_SOURCE.md](SPL_SOURCE.md),
+[licenses/](licenses/).
 
 > [!WARNING]
 > Don't share the `diskos_*.bin` images the installer builds; they contain FiiO's root filesystem.
