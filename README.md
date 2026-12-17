@@ -31,93 +31,41 @@
 > Disco is a hobby project, provided as-is with no warranty. An interrupted flash can brick the Disc, so back up your
 > music and keep the stock backup the installer makes. Not affiliated with FiiO, Snowsky or Ingenic.
 
-## Changes since Disco 3.7.3
+## What changed in 3.8.0
 
-Disco 3.7.3 is the baseline for these changes, built on [b0hemia's diskOS](https://github.com/b0hemia/diskos):
-the reverse engineering, installer, boot/recovery chain, signed updates and base UI. The sections below list
-only the work done in this fork on top of that baseline. Per-release details are in the
-[changelog](CHANGELOG.md) and [release notes](docs/releases/).
+Short summary of the fork work since Disco 3.7.3, with test evidence. Full details are in the
+[release notes](docs/releases/v3.8.0.md).
+
+### Performance
+
+- Cached BT/Wi-Fi probes, reused Quick Settings trees, one combined artwork decode instead of two, and fewer Null drag style updates.
+- **Result:** startup first frame 3-8% faster, Quick Settings opens 64-88% faster, Quick Settings idle work 55-86% lower, cover plus sharp decode 50.8 -> 37.6 ms.
+- **Tested:** baseline/after in `ui/tests/runtime_perf_test.py` and the archived OpenSpec change; real-Disc test accepted as faster and good. MSA evaluated, left disabled.
+
+### Games
+
+- Built-in Flappy Bird and Space Invaders with landing pages, persistent best scores and screen-off pause.
+- **Tested:** `ui/tests/games_test.py`; final device play/frame-pacing check pending.
+
+### Screen, touch and motion
+
+- Round-screen audit: 722 host renders across themes, sizes, mirrored Disco, CJK metadata and UI states; fixed bezel clipping, label fitting and empty/loading/error states.
+- Touch: shared 44 px effective hit areas and consistent drag, release and press-lost handling without changing visuals.
+- Motion: shared timing/easing tokens and interruption-safe transitions; hidden label animations stop.
+- **Tested:** `screen_audit_test.py`, `review_ui_test.py`, `motion-test`, `touch-test`; final device touch/smoothness review pending.
+
+### Background timers
+
+- Hidden game, saver, overlay and poll timers pause by visibility and state; required keep-alive allowlist documented.
+- **Tested:** host `power-test`. Real-Disc battery measurement is deferred, so no battery gain is claimed.
 
 ### Installers and firmware
 
-Before, Windows installs needed WSL, a Linux environment and usbipd-win, and users had to find and
-supply the FiiO firmware ZIP themselves. Now there is a native Windows 11 app with bundled
-WinUSB/usbboot/squashfs tools, refreshed Linux packages, and an optional verified automatic firmware
-download. The downloader covers V2.09 to V2.57, allows only FiiO HTTPS hosts, checks exact size and
-SHA-256, keeps a local cache and falls back to `--firmware` for offline use.
+- Native Windows 11 installer with bundled WinUSB/usbboot/squashfs tools and refreshed Linux packages.
+- Verified automatic FiiO firmware download (V2.09-V2.57, HTTPS allowlist, size/SHA-256 checks, local cache, offline `--firmware` fallback).
+- **Status:** experimental; Windows real-hardware flashing and automatic-download device install pending.
 
-Status: experimental; Windows real-hardware flashing and a complete automatic-download device
-install are still in progress.
-
-### Built-in games
-
-Before, the app shelf did not include Flappy Bird or Space Invaders. Now both are built in with
-landing pages, persistent best scores under `/usr/data`, pause on screen-off or leaving the screen,
-and round-safe layouts without touching playback.
-
-Status: host-tested; final device frame pacing and play-session checks pending.
-
-### Round-screen layout
-
-Before, headers could clip against the round bezel, long labels overflowed and empty, loading or
-error states looked uneven across themes. Now a 360x360 audit matrix covers 722 host renders across
-themes, appearances, font sizes, mirrored Disco, long/CJK metadata and UI states. The pass fixed
-bezel-safe headers and controls, label fitting and horizontal-only scrolling, secondary-screen
-states and documented masked-list exceptions.
-
-Status: host-tested; final wide device review pending.
-
-### Touch controls
-
-Before, volume arcs, seek lines, sliders and small buttons had narrow hit areas, and drags could be
-stolen by navigation gestures. Now shared helpers provide at least 44 px effective hit areas
-without changing visual sizes, with consistent press, drag, release and press-lost handling and
-gesture arbitration.
-
-Status: host-tested; final device touch feel check pending.
-
-### Motion and animations
-
-Before, timing and easing rules were mixed across screens, and rapid navigation could leave stale
-callbacks or flicker. Now animations share timing and easing tokens with a generation-safe
-lifecycle, screen transitions cancel safely, hidden scroll labels stop animating, and the moving
-panel stays a cheap single blit.
-
-Status: host-tested; final device smoothness review pending.
-
-### Power and background timers
-
-Before, hidden timers, background polls and game timers could keep waking the CPU. Now persistent
-feature timers are visibility and state gated through `power_sched`, hidden game, saver and overlay
-timers pause, and the required keep-alive allowlist is documented with host `power-test` diagnostics.
-
-Status: host diagnostics only. Real-Disc battery-drain measurement is deferred, so no battery
-improvement is claimed.
-
-### Runtime performance
-
-Before, Quick Settings painting walked `/proc` for BT and Wi-Fi on repeated paints, rebuilt item
-trees on every entry, and artwork decoding ran twice per cover. Now radio probes are cached for
-3 seconds and invalidated immediately on UI toggles, Quick Settings item trees are reused when the
-configuration is unchanged, one `art-sharp` decode produces cover, thumb, backdrop and 364 px
-sharp poster together, and Null menu drags skip unchanged or off-screen label updates.
-
-Host before/after measurements: startup first frame 3-8% faster, Quick Settings entry 64-88%
-faster, Quick Settings idle work 55-86% lower, and cover plus sharp decode 50.8 ms to 37.6 ms.
-
-Status: the runtime-performance candidate was accepted on a real Disc as faster and good; MSA
-compilation was evaluated with the pinned toolchain and left disabled.
-
-### Project and verification
-
-Before, checks and notes were spread across ad-hoc commands and prose. Now the project keeps
-OpenSpec specs and archived changes, audit documents (`POWER_AUDIT`, `SCREEN_AUDIT`, `TOUCH_AUDIT`),
-host diagnostics (`runtime_perf_test`, `power-test`, `touch-test`, `motion-test`,
-`screen_audit_test`), game tests, and a pinned MIPS toolchain build flow.
-
-**Verification notes:** host tests cover the dev features. Runtime performance was accepted on the
-real Disc. Automatic firmware download, final device touch/motion/layout/game reviews and native
-Windows real-hardware flashing are still in progress or pending.
+**Verification summary:** host checks pass for the changed paths; the device build passed static MIPS32r2/o32/FP64/NaN2008 ELF/ABI validation with the pinned toolchain. Any pending device checks are marked above.
 
 ## What you get
 
