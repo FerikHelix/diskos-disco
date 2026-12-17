@@ -33,31 +33,136 @@
 
 ## Fork changes from diskOS
 
-Disco is built on [b0hemia's diskOS](https://github.com/b0hemia/diskos): the reverse engineering, installer,
-boot/recovery chain, signed updates and base UI. The table below lists the Disco fork's changes on top of that
-base, with community credits where work was contributed. Per-release details are in the
-[changelog](CHANGELOG.md) and [release notes](docs/releases/).
+Disco is built on [b0hemia's diskOS](https://github.com/b0hemia/diskos): the reverse engineering,
+installer, boot/recovery chain, signed updates and base UI. The sections below list the Disco fork's
+changes on top of that base, with community credits where work was contributed. Per-release details are
+in the [changelog](CHANGELOG.md) and [release notes](docs/releases/).
 
-| Area | Before | After / improvement | Credit / status |
-|---|---|---|---|
-| Installers and firmware | Windows needed WSL, a Linux environment and usbipd-win; users had to find and supply the FiiO firmware ZIP | Native Windows 11 app with bundled WinUSB/usbboot/squashfs tools, refreshed Linux packages, and verified automatic firmware download for V2.09-V2.57 with HTTPS allowlist, size/SHA-256 checks, cache and local fallback | zmd22; Windows real-hardware flashing and automatic-download install are still in progress |
-| Themes and appearance | Base diskOS look and fixed themes | Nine themes: Disco, Zune, Graphite, Braun 2.0, Null and Squash, plus Ring, Braun and Stone; light/dark/auto appearance, accents and per-theme options | zmd22; Zune direction by namastecoconut-imagined; Graphite by ericklv |
-| Library and navigation | Basic lists and screen stack | Artwork list, cover wall and Coverflow, Wheel lists, letter wheel, A-Z keypad, round track menus, Shade Quick Settings and Immersive edge shortcuts | zmd22 |
-| Immersive and lyrics | Basic Now Playing playback view | Spinning record, CD or cover Immersive with controls and shortcuts; progressive line motion and word highlighting, estimated timing for line-only lyrics, tap-to-seek | zmd22; progressive lyrics by Grippy98 |
-| Audio and Bluetooth | Stock SBC/AAC/LDAC only; no aptX; USB DAC showed the local track rate; limited Ogg covers | Built-in aptX and aptX HD through BlueALSA, codec choice, crash guard, Quiet Wi-Fi for Bluetooth, correct USB DAC sample-rate display, Ogg Opus/Vorbis covers | zmd22; USB DAC rate by powahbeng; Ogg covers by mean-ui-thread; Ogg Opus by ingvarr777 |
-| Built-in apps and games | Boomshine, Cat Dash and utility apps | Added Flappy Bird and Space Invaders with landing pages, persistent best scores and screen-off pause; Weather, Listening Stats, SongSphere, Album Roulette and Disc Shelf remain built in | zmd22; Cat Dash by ericklv |
-| Power and system controls | Screen Off could leave the panel black; no lock on timeout; screensaver showed the last local song | Lock on timeout, Screen Off recovery fix, screensaver shows USB DAC, BT DAC, AirPlay or USB storage, and USB-C output routing | zmd22; fixes by ericklv, powahbeng and dickofn |
-| Round-screen layout | Clipped headers, overflow and uneven empty/error states across themes | 360x360 audit matrix (722 host renders), bezel-safe headers and controls, fitted or truncated labels with horizontal scrolling only, clearer loading/empty/error states, documented masked-list exceptions | zmd22; host-tested, final wide device review pending |
-| Touch controls | Narrow hit areas on volume arcs, seek lines, sliders and small buttons; drags could be stolen by navigation | Shared 44 px minimum effective hit areas without changing visuals; consistent press, drag, release and press-lost handling with gesture arbitration | zmd22; host-tested, device touch feel check pending |
-| Animations and transitions | Mixed timing and easing rules; stale callbacks and flicker during rapid navigation | Shared motion tokens and generation-safe animation lifecycle; interrupt-safe screen transitions, less full-screen redraw, hidden-label animation stop | zmd22; host-tested, device smoothness review pending |
-| Battery and background work | Hidden timers, polls and game timers kept running and waking the CPU | Visibility and state-gated timers and polls through `power_sched`; hidden game, saver and overlay timers pause; keep-alive allowlist documented; host `power-test` diagnostics | zmd22; host diagnostics only, real-Disc battery measurement deferred, no battery-drain claim |
-| Runtime performance | Repeated BT/Wi-Fi `/proc` probes on Quick Settings paint; Quick Settings trees rebuilt on every entry; two artwork decodes per cover; Null drag style churn | Cached radio probes (3 s), reused Quick Settings trees when config is unchanged, one `art-sharp` decode for cover/thumb/backdrop/sharp, fewer Null drag style writes. Host before/after: startup first frame 3-8% faster, Quick Settings entry 64-88% faster, Quick Settings idle 55-86% less, cover+sharp decode 50.8 -> 37.6 ms | zmd22; real-Disc test accepted as faster and good; MSA evaluation left disabled |
-| CJK text | Japanese and Korean titles often rendered as tofu; Null and Graphite missed the fallback chain | JIS X 0208 kana and kanji, all modern Hangul syllables (U+AC00-U+D7A3), fallback in every theme while Latin keeps the theme font, coverage tests | zmd22; released in 3.7.3 |
-| Project and verification | Ad-hoc checks and scattered notes | OpenSpec specs and change archives, audit docs (`POWER_AUDIT`, `SCREEN_AUDIT`, `TOUCH_AUDIT`), host diagnostics (`runtime_perf_test`, `power-test`, `touch-test`, `motion-test`, `screen_audit_test`), game/CJK tests and pinned MIPS toolchain build flow | zmd22 |
+### Installers and firmware
 
-**Verification notes:** host tests cover all dev features. Runtime performance was accepted on the real Disc.
-Automatic firmware download, final device touch/motion/screen/game reviews and native Windows real-hardware
-flashing are still in progress or pending.
+Before, Windows installs needed WSL, a Linux environment and usbipd-win, and users had to find and
+supply the FiiO firmware ZIP themselves. Now there is a native Windows 11 app with bundled
+WinUSB/usbboot/squashfs tools, refreshed Linux packages, and an optional verified automatic firmware
+download. The downloader covers V2.09 to V2.57, allows only FiiO HTTPS hosts, checks exact size and
+SHA-256, keeps a local cache and falls back to `--firmware` for offline use.
+
+Credits: zmd22. Status: experimental; Windows real-hardware flashing and a complete
+automatic-download device install are still in progress.
+
+### Themes and appearance
+
+Before, the interface had the base diskOS look and fixed themes. Now there are nine themes: Disco,
+Zune, Graphite, Braun 2.0, Null and Squash, plus Ring, Braun and Stone. Themes support light, dark
+and automatic appearance, accent colours and per-theme options without changing saved setting IDs.
+
+Credits: zmd22; Zune direction by namastecoconut-imagined; Graphite by ericklv.
+
+### Library, navigation and playback
+
+Before, browsing used basic lists and a simple screen stack. Now artwork is central: album list,
+cover wall and Coverflow views, Wheel lists, a letter wheel, A-Z keypad, round track menus, Shade
+Quick Settings, working modes, queue/Up Next handling and Immersive edge shortcuts.
+
+Credits: zmd22.
+
+### Immersive and lyrics
+
+Before, Now Playing was a basic playback screen. Now Immersive shows a spinning record, CD or cover
+with controls and edge shortcuts. Progressive lyrics add smooth line motion and word highlighting,
+exact Enhanced LRC timing, estimated word timing for line-only lyrics and tap-to-seek.
+
+Credits: zmd22; progressive lyrics by Grippy98.
+
+### Audio and Bluetooth
+
+Before, Bluetooth used stock SBC/AAC/LDAC only and had no aptX, USB DAC showed the local track rate,
+and Ogg cover support was limited. Now the UI carries aptX and aptX HD through bluealsa, a codec
+choice, crash guard, Quiet Wi-Fi for Bluetooth, the real USB DAC sample rate and Ogg Opus/Vorbis
+cover art.
+
+Credits: zmd22; USB DAC rate by powahbeng; Ogg covers by mean-ui-thread; Ogg Opus by ingvarr777.
+
+### Apps, games and services
+
+Before, the built-in app set centered on Boomshine, Cat Dash and the utility apps. Now it also
+includes Flappy Bird and Space Invaders, each with a landing page, persistent best score and
+screen-off pause. Weather, Listening Stats, SongSphere, Album Roulette and Disc Shelf remain built
+in.
+
+Credits: zmd22; Cat Dash by ericklv.
+
+### Power and background timers
+
+Before, hidden timers, background polls and game timers could keep waking the CPU. Now persistent
+feature timers are visibility and state gated through `power_sched`, hidden game, saver and overlay
+timers pause, and the required keep-alive allowlist is documented with host `power-test` diagnostics.
+
+Credits: zmd22. Status: host diagnostics only. Real-Disc battery-drain measurement is deferred, so
+no battery improvement is claimed.
+
+### Runtime performance
+
+Before, Quick Settings painting walked `/proc` for BT and Wi-Fi on repeated paints, rebuilt item
+trees on every entry, and artwork decoding ran twice per cover. Now radio probes are cached for
+3 seconds and invalidated immediately on UI toggles, Quick Settings item trees are reused when the
+configuration is unchanged, one `art-sharp` decode produces cover, thumb, backdrop and 364 px
+sharp poster together, and Null menu drags skip unchanged or off-screen label updates.
+
+Host before/after measurements: startup first frame 3-8% faster, Quick Settings entry 64-88%
+faster, Quick Settings idle work 55-86% lower, and cover plus sharp decode 50.8 ms to 37.6 ms.
+
+Credits: zmd22. Status: the runtime-performance candidate was accepted on a real Disc as faster and
+good; MSA compilation was evaluated with the pinned toolchain and left disabled.
+
+### Motion and animations
+
+Before, timing and easing rules were mixed across screens, and rapid navigation could leave stale
+callbacks or flicker. Now animations share timing and easing tokens with a generation-safe
+lifecycle, screen transitions cancel safely, hidden scroll labels stop animating, and the moving
+panel stays a cheap single blit.
+
+Credits: zmd22. Status: host-tested; final device smoothness review pending.
+
+### Round-screen layout
+
+Before, headers could clip against the round bezel, long labels overflowed and empty, loading or
+error states looked uneven across themes. Now a 360x360 audit matrix covers 722 host renders across
+themes, appearances, font sizes, mirrored Disco, long/CJK metadata and UI states. The pass fixed
+bezel-safe headers and controls, label fitting and horizontal-only scrolling, secondary-screen
+states and documented masked-list exceptions.
+
+Credits: zmd22. Status: host-tested; final wide device review pending.
+
+### Touch controls
+
+Before, volume arcs, seek lines, sliders and small buttons had narrow hit areas, and drags could be
+stolen by navigation gestures. Now shared helpers provide at least 44 px effective hit areas
+without changing visual sizes, with consistent press, drag, release and press-lost handling and
+gesture arbitration.
+
+Credits: zmd22. Status: host-tested; final device touch feel check pending.
+
+### CJK text
+
+Before, Japanese and Korean titles often rendered as placeholder boxes, and Null and Graphite
+skipped the fallback chain. Now Japanese JIS X 0208 kanji, kana and half-width katakana and every
+modern Hangul syllable (`U+AC00` to `U+D7A3`) render through the fallback chain in every theme while
+Latin keeps the theme font. Coverage tests guard the glyphs.
+
+Credits: zmd22. Status: released in 3.7.3.
+
+### Project and verification
+
+Before, checks and notes were spread across ad-hoc commands and prose. Now the project keeps
+OpenSpec specs and archived changes, audit documents (`POWER_AUDIT`, `SCREEN_AUDIT`, `TOUCH_AUDIT`),
+host diagnostics (`runtime_perf_test`, `power-test`, `touch-test`, `motion-test`,
+`screen_audit_test`), game and CJK tests, and a pinned MIPS toolchain build flow.
+
+Credits: zmd22.
+
+**Verification notes:** host tests cover the dev features. Runtime performance was accepted on the
+real Disc. Automatic firmware download, final device touch/motion/layout/game reviews and native
+Windows real-hardware flashing are still in progress or pending.
 
 ## What you get
 
